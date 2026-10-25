@@ -876,6 +876,20 @@ class Plot(PlotBase.PlotBase):
         self._plot.setActiveCurve(self._activeCurve, replot=replot)
         return self._activeCurve
 
+    def setDefaultColorList(self, colors):
+        """Colours given in turn to the curves that are added without one."""
+        self.colorList = list(colors)
+        self._nColors = len(self.colorList)
+        self._colorIndex = 0
+
+    def setInPlotLegend(self, flag=True):
+        """Name the curves inside the plot when there are several.
+
+        Backends that cannot do it ignore the request.
+        """
+        if hasattr(self._plot, "setInPlotLegend"):
+            self._plot.setInPlotLegend(flag)
+
     def setActiveCurveColor(self, color="#000000"):
         if color is None:
             color = "black"

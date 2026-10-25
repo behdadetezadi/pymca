@@ -92,6 +92,7 @@ class PlotWindow(PlotWidget.PlotWidget):
         self._keepDataAspectRatioFlag = False
         self.gridLevel = 0
         self.legendWidget = None
+        self._inPlotLegendAllowed = False
         self.usePlotBackendColormap = False  # Toggle usage of backend colormap
         self.setCallback(self.graphCallback)
         if control or position:
@@ -1411,6 +1412,8 @@ class PlotWindow(PlotWidget.PlotWidget):
                                       self.legendDockWidget)
             self.legendWidget.sigLegendSignal.connect(self._legendSignal)
             self.legendDockWidget.setWindowTitle(self.windowTitle()+(" Legend"))
+            self.legendDockWidget.visibilityChanged.connect(
+                self._updateInPlotLegend)
 
     def _legendSignal(self, ddict):
         if DEBUG:
@@ -1507,6 +1510,13 @@ class PlotWindow(PlotWidget.PlotWidget):
             self.updateLegends()
         else:
             self.legendDockWidget.hide()
+        self._updateInPlotLegend()
+
+    def _updateInPlotLegend(self, *args):
+        """Name the curves inside the plot, unless the legend list is shown."""
+        listShown = self.legendWidget is not None and \
+            not self.legendDockWidget.isHidden()
+        self.setInPlotLegend(self._inPlotLegendAllowed and not listShown)
 
     def updateLegends(self):
         if self.legendWidget is None:

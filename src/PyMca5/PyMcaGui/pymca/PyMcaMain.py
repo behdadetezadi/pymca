@@ -478,9 +478,25 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         else:
             self.sourceFrame.hide()
 
+    @staticmethod
+    def _plotBackendModule():
+        try:
+            from PyMca5.PyMcaGraph.backends import MatplotlibBackend
+        except Exception:
+            return None
+        return MatplotlibBackend
+
+    def _setPlotTheme(self, theme):
+        backend = self._plotBackendModule()
+        if backend is not None:
+            backend.setPlotTheme(theme)
+
     def _updateViewActions(self):
         self.actionToggleSource.setChecked(not self.sourceFrame.isHidden())
         self.actionFullScreen.setChecked(self.isFullScreen())
+        backend = self._plotBackendModule()
+        if backend is not None and self.plotThemeActions:
+            self.plotThemeActions[backend.getPlotTheme()].setChecked(True)
 
     def _showMcaTab(self):
         self.mainTabWidget.setCurrentWidget(self.mcaWindow)
@@ -854,6 +870,9 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         d['PyMca']['VERSION']   = __version__
         d['PyMca']['ConfigDir'] = self.configDir
         d['PyMca']['nativeFileDialogs'] = PyMcaDirs.nativeFileDialogs
+        backend = self._plotBackendModule()
+        if backend is not None:
+            d['PyMca']['PlotTheme'] = backend.getPlotTheme()
 
         #geometry
         d['PyMca']['Geometry']  ={}
@@ -963,6 +982,9 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         savedVersion = ddict.get("VERSION", '4.7.2')
         if 'ConfigDir' in ddict:
             self.configDir = ddict['ConfigDir']
+        backend = self._plotBackendModule()
+        if backend is not None and ddict.get('PlotTheme') in ("auto", "light", "dark"):
+            backend.setPlotTheme(ddict['PlotTheme'])
 
         if 'Geometry' in ddict:
             r = qt.QRect(*ddict['Geometry']['MainWindow'])
@@ -1191,6 +1213,18 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         self.actionFullScreen = new(
             "&Full Screen", self._setFullScreen, "F11",
             "Use the whole screen", checkable=True)
+        self.plotThemeActions = {}
+        self.plotThemeGroup = qt.QActionGroup(self)
+        if self._plotBackendModule() is not None:
+            for theme, text, tip in (
+                    ("auto", "&Match Application Colors",
+                     "Dark plots with a dark theme, light plots otherwise"),
+                    ("light", "&Light", "Always dark curves on white"),
+                    ("dark", "&Dark", "Always light curves on dark")):
+                action = new(text, lambda checked, t=theme: self._setPlotTheme(t),
+                             None, tip, checkable=True)
+                self.plotThemeGroup.addAction(action)
+                self.plotThemeActions[theme] = action
 
         self.toolActions = []
         def tool(text, slot, section, shortcut=None, tip=None, iconText=None):
@@ -1274,6 +1308,10 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             self.menuView.addAction(self.actionShowScan)
             self.menuView.addSeparator()
             self.menuView.addAction(self.actionFullScreen)
+            if self.plotThemeActions:
+                self.menuPlotTheme = self.menuView.addMenu("&Plot Background")
+                for theme in ("auto", "light", "dark"):
+                    self.menuPlotTheme.addAction(self.plotThemeActions[theme])
             self.menuView.aboutToShow.connect(self._updateViewActions)
             menubar.addMenu(self.menuView)
 

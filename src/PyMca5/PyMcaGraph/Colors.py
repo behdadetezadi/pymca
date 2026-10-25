@@ -57,3 +57,19 @@ COLORDICT['darkBrown'] = '#660000'
 COLORDICT['darkCyan'] = '#008080'
 COLORDICT['darkYellow'] = '#808000'
 COLORDICT['darkMagenta'] = '#800080'
+
+# Colours for automatically coloured curves: easy to tell apart (also for
+# people with a colour vision deficiency) and at least 3:1 contrast on white.
+# Black comes first: it is the colour of the active curve and the plot
+# backends draw it as "ink" on dark themes.
+CURVE_COLORS = ['#000000',
+                '#0072b2',  # blue
+                '#d55e00',  # vermilion
+                '#009e73',  # bluish green
+                '#aa3377',  # purple
+                '#8c6d00',  # olive
+                '#00838f',  # teal
+                '#c2185b',  # crimson
+                '#7a4fbf',  # violet
+                '#6d4c41',  # brown
+                '#7f7f7f']  # grey

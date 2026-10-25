@@ -45,6 +45,7 @@ if __name__ == "__main__":
 
 from PyMca5.PyMcaGui.io import PyMcaFileDialogs
 from PyMca5.PyMcaGui.plotting import PlotWindow
+from PyMca5.PyMcaGraph import Colors
 from . import ScanFit
 from PyMca5.PyMcaMath import SimpleMath
 from PyMca5.PyMcaCore import DataObject
@@ -107,6 +108,11 @@ class ScanWindow(PlotWindow.PlotWindow):
         #self._togglePointsSignal()
         self.setPanWithArrowKeys(True)
         self.setWindowType("SCAN")
+        # curves: colours that can be told apart and read on any background,
+        # and their names inside the plot when there are several
+        self.setDefaultColorList(Colors.CURVE_COLORS)
+        self._inPlotLegendAllowed = True
+        self._updateInPlotLegend()
         # this two objects are the same
         self.dataObjectsList = self._curveList
         # but this is tricky

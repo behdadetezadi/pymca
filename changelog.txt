@@ -11,6 +11,16 @@ VERSION 5.9.7
 
 - GUI. Clearer messages when no curve is selected, a curve cannot be fitted or a calibration file cannot be read. Placeholders such as XXXXXXXXXX and ?????? are no longer shown.
 
+- Plots. Easier to read: the plot uses more of its window (margins follow the font size and tick labels are never cut), larger fonts, thicker curves with the active one emphasized, a lighter grid and scientific notation as 1 x 10^6.
+
+- Plots. Colours are checked against the background: curves and markers that would be hard to see (yellow, light green, pink...) are shown in a darker variant of the same colour. New default colours for curves that are easier to tell apart, also for people with colour vision deficiency.
+
+- Plots. Dark mode: plots follow the application colours, or use View | Plot Background (also PYMCA_PLOT_THEME=light|dark|auto). Printing, copying to the clipboard and saving a plot always give dark ink on white.
+
+- Plots. Labels of ROI and peak markers stay at the top of the plot with any zoom and scale, are stacked when they would overlap and stay inside the plot. They used to pile up at the bottom after the data was rescaled.
+
+- Plots. The names of the curves are shown above the plot when there are several (unless the legend list is shown).
+
 - GUI. The main window needs far less width (cursor position and HKL fields were sized by the widest glyph of the font) and fits a 1366 pixel wide screen.
 
 - GUI. The main plot area no longer shows minimize, maximize and close buttons in the menu bar (close hid all the plots). Use the Fusion style where Qt would use its legacy style.

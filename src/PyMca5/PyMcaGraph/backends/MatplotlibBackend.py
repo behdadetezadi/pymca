@@ -130,6 +130,7 @@ import matplotlib.patches as patches
 Rectangle = patches.Rectangle
 Polygon = patches.Polygon
 from matplotlib.lines import Line2D
+from matplotlib.transforms import ScaledTranslation
 from matplotlib.collections import PathCollection
 from matplotlib.text import Text
 from matplotlib.image import AxesImage, NonUniformImage
@@ -142,7 +143,63 @@ try:
 except ImportError:
     from PyMca5.PyMcaGraph.backends import _utils
 
+try:
+    from . import _plotstyle
+except ImportError:
+    from PyMca5.PyMcaGraph.backends import _plotstyle
+import contextlib
+import os
+import weakref
+
 DEBUG = 0
+
+DEFAULT_LINEWIDTH = 1.4
+"""Width of curves unless asked otherwise (Matplotlib's default is thin)."""
+
+ACTIVE_LINEWIDTH_INCREMENT = 0.6
+"""The active curve is drawn this much thicker than the other curves."""
+
+_plotTheme = os.environ.get("PYMCA_PLOT_THEME", "auto").lower()
+if _plotTheme not in _plotstyle.THEMES:
+    _plotTheme = "auto"
+
+
+def getPlotTheme():
+    """``"auto"`` (follow the application colours), ``"light"`` or ``"dark"``."""
+    return _plotTheme
+
+
+def setPlotTheme(theme):
+    """Choose the background of all the plots, now and for new ones."""
+    global _plotTheme
+    if theme not in _plotstyle.THEMES:
+        raise ValueError("Unknown plot theme %r, use one of %s" %
+                         (theme, ", ".join(_plotstyle.THEMES)))
+    _plotTheme = theme
+    for graph in list(MatplotlibGraph._instances):
+        graph.updateStyle()
+
+
+def _applicationFontPoints():
+    try:
+        font = QtWidgets.QApplication.font()
+        points = font.pointSizeF()
+        if points <= 0:
+            points = float(font.pointSize())
+        if points > 0:
+            return points
+    except Exception:
+        pass
+    return 10.0
+
+
+def _enum(owner, scope, name):
+    """Enum value that works with and without Qt6 scoped enums."""
+    value = getattr(owner, name, None)
+    if value is None:
+        value = getattr(getattr(owner, scope), name)
+    return value
+
 
 class ModestImage(AxesImage):
     pass
@@ -161,22 +218,30 @@ _EPOCH_TICK_END = {0: 7,      # offset ""                     ticks "2026-03"
                    19: None}  # offset "2026-03-23 14:38:45"  ticks ".5"
 
 class MatplotlibGraph(FigureCanvas):
+    _instances = weakref.WeakSet()
+
     def __init__(self, parent=None, **kw):
         #self.figure = Figure(figsize=size, dpi=dpi) #in inches
         self.fig = Figure()
+        self.style = _plotstyle.LIGHT
+        self._fontPoints = 10.0
+        self._styleChangedCallback = None
+        self._legendUpdater = None
+        self.legendRows = 0
+        self._extraMargins = [0.0, 0.0, 0.0]
+        self._styleReady = False
         if TK:
             self._canvas = FigureCanvas.__init__(self, self.fig, master=parent)
         else:
             self._originalCursorShape = QtCore.Qt.ArrowCursor
             self._canvas = FigureCanvas.__init__(self, self.fig)
-            # get the default widget color
-            color = self.palette().color(self.backgroundRole())
-            color = "#%x" % color.rgb()
-            if len(color) == 9:
-                color = "#" + color[3:]
-            #self.fig.set_facecolor(color)
-            self.fig.set_facecolor("w")
-            # that's it
+            # The canvas gives itself a white palette. Inherit the palette
+            # again so that it is told when the application colours change.
+            self.setPalette(QtGui.QPalette())
+            self._fontPoints = _applicationFontPoints()
+            self.style = self._chooseStyle()
+        self.fig.set_facecolor(self.style.background)
+        MatplotlibGraph._instances.add(self)
         self.ax = self.fig.add_axes([.15, .15, .75, .75], label="left")
         self.ax2 = self.ax.twinx()
         self.ax2.set_label("right")
@@ -198,6 +263,8 @@ class MatplotlibGraph(FigureCanvas):
             self.ax.get_xaxis().get_major_formatter().set_useOffset(False)
         except Exception:
             print("Error disabling matplotlib offsets")
+        self.applyStyle()
+        self._styleReady = True
 
         # this respects aspect size
         # self.ax = self.fig.add_subplot(111, aspect='equal')
@@ -325,7 +392,9 @@ class MatplotlibGraph(FigureCanvas):
                 if self._infoText is None:
                     self._infoText = self.ax.text(event.mouseevent.xdata,
                                                   event.mouseevent.ydata,
-                                                  label)
+                                                  label,
+                                                  color=self.style.ink,
+                                                  bbox=self.labelBox())
                 else:
                     self._infoText.set_position((event.mouseevent.xdata,
                                                 event.mouseevent.ydata))
@@ -616,7 +685,7 @@ class MatplotlibGraph(FigureCanvas):
             if len(color) == 4:
                 if type(color[3]) in [type(1), numpy.uint8, numpy.int8]:
                     color = numpy.array(color, dtype=numpy.float64)/255.
-        return color
+        return self.style.readable(color)
 
     def onMouseMoved(self, event):
         if DEBUG:
@@ -729,11 +798,10 @@ class MatplotlibGraph(FigureCanvas):
                     if not numpy.iterable(data):
                         data = [data, ]
                     artist.set_xdata(data)
-                    ymin, ymax = self.ax.get_ylim()
-                    delta = abs(ymax - ymin)
-                    ymax = max(ymax, ymin) - 0.005 * delta
                     if infoText is not None:
-                        infoText.set_position((event.xdata, ymax))
+                        # the label is placed again when drawing
+                        infoText.set_position((event.xdata,
+                                               infoText.get_position()[1]))
                 elif 'ymarker' in artist._plot_options:
                     data = event.ydata
                     if not numpy.iterable(data):
@@ -834,7 +902,7 @@ class MatplotlibGraph(FigureCanvas):
                     self._zoomRectangle = Rectangle(xy=(x,y),
                                                    width=w,
                                                    height=h,
-                                                   color=self._zoomColor,
+                                                   color=self.style.readable(self._zoomColor),
                                                    fill=False)
                     self.ax.add_patch(self._zoomRectangle)
                 else:
@@ -1482,11 +1550,237 @@ class MatplotlibGraph(FigureCanvas):
         # we have to get rid of the copy of the underlying image
         self._background = None
         FigureCanvas.resizeEvent(self, ev)
+        if self._legendUpdater is not None:
+            # the number of legend columns depends on the width
+            self._legendUpdater()
+        self._updateLayout()
 
-    if DEBUG:
-        def draw(self):
+    # ------------------------------------------------------------------
+    # Look: colours, fonts and margins follow the application theme
+    # ------------------------------------------------------------------
+    def _styleFromPalette(self):
+        # not self.palette(): the Matplotlib canvas gives itself a white one
+        palette = QtWidgets.QApplication.palette()
+        base = palette.color(_enum(QtGui.QPalette, "ColorRole", "Base"))
+        text = palette.color(_enum(QtGui.QPalette, "ColorRole", "WindowText"))
+        return _plotstyle.PlotStyle(base.name(), text.name())
+
+    def _chooseStyle(self):
+        if _plotTheme == "light":
+            return _plotstyle.LIGHT
+        if _plotTheme == "dark":
+            return _plotstyle.DARK
+        if TK:
+            return _plotstyle.LIGHT
+        return self._styleFromPalette()
+
+    def updateStyle(self):
+        """Apply the current theme and application colours."""
+        self.setStyle(self._chooseStyle())
+
+    def setStyle(self, style):
+        if style == self.style:
+            return
+        self.style = style
+        self.applyStyle()
+        if self._styleChangedCallback is not None:
+            self._styleChangedCallback()
+
+    def changeEvent(self, event):
+        # the canvas sets its own palette while it is being built
+        if QT and self._styleReady:
+            kinds = (_enum(QtCore.QEvent, "Type", "PaletteChange"),
+                     _enum(QtCore.QEvent, "Type", "ApplicationPaletteChange"))
+            if event.type() in kinds:
+                self.updateStyle()
+        FigureCanvas.changeEvent(self, event)
+
+    def labelBox(self):
+        """Background of the text labels, so they can be read over curves."""
+        return dict(boxstyle="round,pad=0.18",
+                    facecolor=self.style.labelBackground,
+                    edgecolor="none", alpha=0.78)
+
+    def applyFormatters(self):
+        """Scientific notation shown as 1 x 10^6 instead of a tiny '1e6'.
+
+        Matplotlib restores its default formatters when the scale changes
+        or the axes are cleared, so this is called again at those moments.
+        """
+        for axes in (self.ax, self.ax2):
+            for axis in (axes.xaxis, axes.yaxis):
+                formatter = axis.get_major_formatter()
+                if hasattr(formatter, "set_useMathText"):
+                    formatter.set_useMathText(True)
+                if hasattr(formatter, "set_useOffset"):
+                    formatter.set_useOffset(False)
+
+    def applyStyle(self):
+        style = self.style
+        ticks, labels = _plotstyle.fontSizes(self._fontPoints)
+        self.fig.set_facecolor(style.background)
+        for axes in (self.ax, self.ax2):
+            axes.tick_params(which="both", color=style.muted,
+                             labelcolor=style.ink, labelsize=ticks)
+            axes.tick_params(which="major", length=4.5, width=0.8)
+            axes.tick_params(which="minor", length=2.5, width=0.6)
+            for spine in axes.spines.values():
+                spine.set_edgecolor(style.muted)
+                spine.set_linewidth(0.8)
+            for artist in (axes.xaxis.label, axes.yaxis.label, axes.title):
+                artist.set_color(style.ink)
+                artist.set_size(labels)
+            for axis in (axes.xaxis, axes.yaxis):
+                offset = axis.get_offset_text()
+                offset.set_color(style.ink)
+                offset.set_size(ticks)
+            axes.set_axisbelow(True)
+        # the left axes sit over the right ones: they must stay transparent,
+        # and the right ones must not paint a white background of their own
+        if hasattr(self.ax, "set_facecolor"):
+            self.ax.set_facecolor('none')
+        self.ax2.patch.set_visible(False)
+        self.applyFormatters()
+        self._extraMargins = [0.0, 0.0, 0.0]
+        self._updateLayout()
+
+    def _updateLayout(self):
+        """Margins in font heights: the plot uses what the labels do not need."""
+        width = float(self.fig.bbox.width)
+        height = float(self.fig.bbox.height)
+        if width < 100 or height < 100:
+            return
+        left, bottom, right, top = _plotstyle.margins(
+            self._fontPoints, self.fig.dpi,
+            titled=bool(self.ax.get_title().strip()),
+            rightAxis=self.ax2.get_yaxis().get_visible(),
+            legendRows=self.legendRows)
+        left += self._extraMargins[0]
+        bottom += self._extraMargins[1]
+        right += self._extraMargins[2]
+        box = [left / width, bottom / height,
+               max(0.2, 1.0 - (left + right) / width),
+               max(0.2, 1.0 - (bottom + top) / height)]
+        self.ax.set_position(box)
+        self.ax2.set_position(box)
+
+    @contextlib.contextmanager
+    def lightStyle(self):
+        """Draw with dark ink on white (for print, copy and export)."""
+        original = self.style
+        self.setStyle(_plotstyle.LIGHT)
+        try:
+            yield
+        finally:
+            self.setStyle(original)
+
+    def grab(self, *args, **kw):
+        """Snapshots go to paper and documents: always dark ink on white."""
+        if not QT or not self.style.dark:
+            return FigureCanvas.grab(self, *args, **kw)
+        with self.lightStyle():
+            self.draw()
+            pixmap = FigureCanvas.grab(self, *args, **kw)
+        self.draw()
+        return pixmap
+
+    def _layoutMarkerLabels(self):
+        """Stack the labels of vertical markers: no overlaps, none outside.
+
+        The labels sit at the top of the plot whatever the zoom is. The ones
+        that would collide are put on lower rows, and a label too close to the
+        right edge is written to the left of its line.
+        """
+        labels = [text for text in self.ax.texts
+                  if getattr(text, "_xmarker", False)]
+        if not labels:
+            return
+        try:
+            renderer = self.get_renderer()
+            axesBox = self.ax.get_window_extent(renderer)
+        except Exception:
+            return
+        entries = []
+        for text in labels:
+            if not text.get_text().strip():
+                continue
+            pixel = self.ax.transData.transform((text.get_position()[0], 0.0))[0]
+            inside = axesBox.x0 - 0.5 <= pixel <= axesBox.x1 + 0.5
+            text.set_visible(inside)
+            if inside:
+                entries.append((pixel, text))
+        if len(entries) > 60:
+            return
+        entries.sort(key=lambda entry: entry[0])
+        gap = 4.0
+        rowEnds = []
+        for pixel, text in entries:
+            extent = text.get_window_extent(renderer)
+            width, height = extent.width, extent.height
+            if pixel + width + gap > axesBox.x1 and pixel - width - gap >= axesBox.x0:
+                start, alignment = pixel - width, "right"
+            else:
+                start, alignment = pixel, "left"
+            row = 0
+            while row < len(rowEnds) and start < rowEnds[row] + gap:
+                row += 1
+            end = start + width
+            if row == len(rowEnds):
+                rowEnds.append(end)
+            else:
+                rowEnds[row] = end
+            row = min(row, 5)
+            text.set_ha(alignment)
+            text.set_position((text.get_position()[0],
+                               1.0 - (0.012 + row * (height + 3.0) /
+                                      max(axesBox.height, 1.0))))
+
+    def _growMarginsToFit(self, renderer):
+        """Make room for tick and axis labels wider than the margins expect.
+
+        The margins start from an estimate (in font heights). Labels such as
+        200000 or 1.234e-5 need more, and are never cut: the margin grows to
+        what was measured and stays there until the style or size changes.
+        """
+        pad = 2.0
+        width = float(self.fig.bbox.width)
+        grow = [0.0, 0.0, 0.0]
+        try:
+            box = self.ax.yaxis.get_tightbbox(renderer)
+            if box is not None:
+                grow[0] = pad - box.x0
+            box = self.ax.xaxis.get_tightbbox(renderer)
+            if box is not None:
+                grow[1] = pad - box.y0
+                grow[2] = box.x1 - (width - pad)
+            if self.ax2.get_yaxis().get_visible():
+                box = self.ax2.yaxis.get_tightbbox(renderer)
+                if box is not None:
+                    grow[2] = max(grow[2], box.x1 - (width - pad))
+        except Exception:
+            return False
+        changed = False
+        for index, amount in enumerate(grow):
+            if amount > 0.5:
+                self._extraMargins[index] += amount
+                changed = True
+        if changed:
+            self._updateLayout()
+        return changed
+
+    def draw(self):
+        if DEBUG:
             print("Draw called")
-            super(MatplotlibGraph, self).draw()
+        try:
+            renderer = self.get_renderer()
+        except Exception:
+            renderer = None
+        if renderer is not None:
+            for _ in range(3):
+                if not self._growMarginsToFit(renderer):
+                    break
+        self._layoutMarkerLabels()
+        FigureCanvas.draw(self)
 
 class MatplotlibBackend(PlotBackend.PlotBackend):
     def __init__(self, parent=None, **kw):
@@ -1511,7 +1805,121 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         self._rightAxisEnabled = False
         self.enableAxis('right', False)
         self._graphCursor = None
+        self._gridFlag = False
+        self._inPlotLegend = False
+        self.graph._styleChangedCallback = self._styleChanged
+        self.graph._legendUpdater = self._updateInPlotLegend
         self.matplotlibVersion = matplotlib.__version__
+
+    # ------------------------------------------------------------------
+    # Colours follow the plot background
+    # ------------------------------------------------------------------
+    def _displayColor(self, color):
+        """The colour to draw with so that ``color`` can be seen."""
+        return self.graph.style.readable(color)
+
+    def _displayTextColor(self, color):
+        """Text is harder to read than a line: it needs more contrast."""
+        return self.graph.style.readable(color, _plotstyle.TEXT_CONTRAST)
+
+    def _styleChanged(self):
+        """The background changed: redraw everything that has a colour."""
+        style = self.graph.style
+        for axes in (self.ax, self.ax2):
+            for line in axes.lines:
+                info = getattr(line, "_plot_info", None)
+                if info is not None:
+                    if line is self._oldActiveCurve:
+                        color = self._activeCurveColor
+                    else:
+                        color = info['color']
+                    if _plotstyle.isDisplayable(color):
+                        line.set_color(self._displayColor(color))
+                elif hasattr(line, "_plot_color"):
+                    color = self._displayColor(line._plot_color)
+                    line.set_color(color)
+                    text = getattr(line, "_infoText", None)
+                    if text is not None:
+                        text.set_color(self._displayTextColor(line._plot_color))
+                        text.set_bbox(self.graph.labelBox())
+        if self.graph._infoText is not None:
+            self.graph._infoText.set_color(style.ink)
+        if self._graphCursor is not None:
+            color = self._displayColor(self._graphCursorConfiguration[0])
+            for line in (self._graphCursor.lineh, self._graphCursor.linev):
+                line.set_color(color)
+        self._applyGrid(self._gridFlag)
+        self._updateInPlotLegend()
+        self.replot()
+
+    @contextlib.contextmanager
+    def _exportStyle(self):
+        with self.graph.lightStyle():
+            yield
+
+    def setInPlotLegend(self, flag=True):
+        """Name the curves inside the plot when there is more than one."""
+        self._inPlotLegend = bool(flag)
+        self._updateInPlotLegend()
+        self.replot()
+
+    def _updateInPlotLegend(self):
+        """Curve names above the plot, in as many rows as the width needs.
+
+        Outside the axes, so it never hides a peak or a marker label.
+        """
+        graph = self.graph
+        previous = self.ax.get_legend()
+        handles = []
+        if self._inPlotLegend:
+            for axes in (self.ax, self.ax2):
+                for line in axes.lines:
+                    if hasattr(line, "_plot_info") and \
+                       not line.get_label().startswith("_"):
+                        handles.append(line)
+        dpi = graph.fig.dpi
+        em = graph._fontPoints * dpi / 72.0
+        # at most a fifth of the height: a legend must not squeeze the plot
+        maxRows = min(3, int(0.2 * graph.fig.bbox.height / (1.5 * em)))
+        if len(handles) < 2 or maxRows < 1:
+            if previous is not None:
+                previous.remove()
+            if graph.legendRows:
+                graph.legendRows = 0
+                graph._updateLayout()
+            return
+        style = graph.style
+        ticks, _ = _plotstyle.fontSizes(graph._fontPoints)
+        left, _, right, _ = _plotstyle.margins(
+            graph._fontPoints, dpi, rightAxis=self.ax2.get_yaxis().get_visible())
+        # room left for the "x 10^6" mark at the top left corner
+        available = max(10 * em, graph.fig.bbox.width - left - right - 7 * em)
+        names = [handle.get_label() for handle in handles]
+        columns, shown = _plotstyle.legendShape(
+            names, available, maxRows, 0.62 * ticks * dpi / 72.0, 3.6 * em)
+        entries = list(handles[:shown])
+        names = names[:shown]
+        if shown < len(handles):
+            entries[-1] = Line2D([], [], linestyle="None")
+            names[-1] = "+%d more" % (len(handles) - shown + 1)
+        # a title sits right above the axes: the legend goes above the title
+        lift = 1.7 * em / dpi if self.ax.get_title().strip() else 0.0
+        anchor = self.ax.transAxes + ScaledTranslation(
+            0.0, lift, graph.fig.dpi_scale_trans)
+        legend = self.ax.legend(entries, names, loc="lower right",
+                                bbox_to_anchor=(1.0, 1.0), bbox_transform=anchor,
+                                ncol=columns,
+                                fontsize=ticks - 0.5, frameon=False,
+                                borderaxespad=0.2, handlelength=1.8,
+                                handletextpad=0.5, columnspacing=1.3,
+                                labelspacing=0.25)
+        legend.set_zorder(30)
+        for text in legend.get_texts():
+            text.set_color(style.ink)
+        rows = -(-shown // columns)
+        if rows != graph.legendRows:
+            graph.legendRows = rows
+            graph._updateLayout()
 
     def setGraphCursor(self, flag=True, color=None, linewidth=None, linestyle=None):
         if color is None:
@@ -1525,7 +1933,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             if self._graphCursor is None:
                 self._graphCursor = Cursor(self.ax,
                                        useblit=True,
-                                       color=color,
+                                       color=self._displayColor(color),
                                        linewidth=linewidth,
                                        linestyle=linestyle)
                 self.ax.get_figure().canvas.draw()
@@ -1561,7 +1969,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         brush = color
         style = linestyle
         if linewidth is None:
-            linewidth = 1
+            linewidth = DEFAULT_LINEWIDTH
         if yaxis == "right":
             axisId = yaxis
         else:
@@ -1583,6 +1991,10 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         if hasattr(color, "dtype"):
             if len(color) == len(x):
                 scatterPlot = True
+        if scatterPlot:
+            drawColor = color
+        else:
+            drawColor = self._displayColor(color)
         if scatterPlot:
             # scatter plot
             if color.dtype not in [numpy.float32, numpy.float64]:
@@ -1629,7 +2041,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         elif self._logY:
             curveList = axes.semilogy( x, y, label=legend,
                                           linestyle=style,
-                                          color=color,
+                                          color=drawColor,
                                           linewidth=linewidth,
                                           picker=picker,
                                           pickradius=pickradius,
@@ -1637,7 +2049,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         else:
             curveList = axes.plot( x, y, label=legend,
                                   linestyle=style,
-                                  color=color,
+                                  color=drawColor,
                                   linewidth=linewidth,
                                   picker=picker,
                                   pickradius=pickradius,
@@ -1672,14 +2084,18 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             curveList[-1]._plot_info['xmax'] = nanmax(x)
             curveList[-1]._plot_info['ymin'] = nanmin(y)
             curveList[-1]._plot_info['ymax'] = nanmax(y)
+        curveList[-1]._plot_info['z'] = z
         if self._activeCurveHandling:
             if self._oldActiveCurve in self.ax.lines:
                 if self._oldActiveCurve.get_label() == legend:
-                    curveList[-1].set_color(self._activeCurveColor)
+                    self._emphasize(curveList[-1])
             elif self._oldActiveCurveLegend == legend:
-                curveList[-1].set_color(self._activeCurveColor)
+                self._emphasize(curveList[-1])
         curveList[-1].axes = axes # set_axes(axes) deprecated in version 1.5
         curveList[-1].set_zorder(z)
+        if self._activeCurveHandling and \
+           curveList[-1].get_linewidth() > linewidth:
+            curveList[-1].set_zorder(z + 0.5)
         if replot:
             self.replot()
         # If I return the instance, later on cannot make a copy.deepcopy
@@ -1762,6 +2178,8 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             line2d.remove()
             del line2d
         self.ax.clear()
+        # clearing restores Matplotlib's own look
+        self.graph.applyStyle()
 
     def clearImages(self):
         n = list(range(len(self.ax.images)))
@@ -1897,6 +2315,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         if axis == "right":
             self.ax2.get_yaxis().set_visible(flag)
             self._rightAxisEnabled = flag
+            self.graph._updateLayout()
         elif axis == "left":
             self.ax.get_yaxis().set_visible(flag)
         else:
@@ -1949,10 +2368,11 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         if symbol is None:
             symbol = "+"
         markersize=10.
+        drawColor = self._displayColor(color)
         if selectable or draggable:
             line = self.ax.plot(x, y, label=legend,
                                       linestyle=" ",
-                                      color=color,
+                                      color=drawColor,
                                       picker=True,
                                       pickradius=5,
                                       marker=symbol,
@@ -1960,17 +2380,19 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         else:
             line = self.ax.plot(x, y, label=legend,
                                       linestyle=" ",
-                                      color=color,
+                                      color=drawColor,
                                       picker=False,
                                       marker=symbol,
                                       markersize=markersize)[-1]
+        line._plot_color = color
         if text is not None:
             xtmp, ytmp = self.ax.transData.transform((x, y))
             inv = self.ax.transData.inverted()
             xtmp, ytmp = inv.transform((xtmp, ytmp + 15))
-            text = " " + text
+            text = (" " + text) if text else text
             line._infoText = self.ax.text(x, ytmp, text,
-                                          color=color,
+                                          color=self._displayTextColor(color),
+                                          bbox=self.graph.labelBox(),
                                           horizontalalignment='left',
                                           verticalalignment='top')
 
@@ -2015,22 +2437,25 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                 print("Deprecation warning: use 'text' instead of 'label'")
         self.removeMarker(legend, replot=False)
         legend = "__MARKER__" + legend
+        drawColor = self._displayColor(color)
         if selectable or draggable:
-            line = self.ax.axvline(x, label=legend, color=color,
-                                   picker=True, pickradius=5)
+            line = self.ax.axvline(x, label=legend, color=drawColor,
+                                   linewidth=1.2, picker=True, pickradius=5)
         else:
-            line = self.ax.axvline(x, label=legend, color=color)
+            line = self.ax.axvline(x, label=legend, color=drawColor,
+                                   linewidth=1.2)
+        line._plot_color = color
         if text is not None:
-            text = " " + text
-            ymin, ymax = self.getGraphYLimits()
-            delta = abs(ymax - ymin)
-            if ymin > ymax:
-                ymax = ymin
-            ymax -= 0.005 * delta
-            line._infoText = self.ax.text(x, ymax, text,
-                                          color=color,
+            text = (" " + text) if text else text
+            # x in data units, y as a fraction of the plot height: the label
+            # stays at the top whatever the zoom, and the scale (log or not)
+            line._infoText = self.ax.text(x, 0.988, text,
+                                          color=self._displayTextColor(color),
+                                          transform=self.ax.get_xaxis_transform(),
+                                          bbox=self.graph.labelBox(),
                                           horizontalalignment='left',
                                           verticalalignment='top')
+            line._infoText._xmarker = True
         #line.set_ydata(numpy.array([1.0, 10.], dtype=numpy.float32))
         line._plot_options = ["xmarker"]
         if selectable:
@@ -2068,20 +2493,24 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             if text is not None:
                 print("Deprecation warning: use 'text' instead of 'label'")
         legend = "__MARKER__" + legend
+        drawColor = self._displayColor(color)
         if selectable or draggable:
-            line = self.ax.axhline(y, label=legend, color=color,
-                                   picker=True, pickradius=5)
+            line = self.ax.axhline(y, label=legend, color=drawColor,
+                                   linewidth=1.2, picker=True, pickradius=5)
         else:
-            line = self.ax.axhline(y, label=legend, color=color)
+            line = self.ax.axhline(y, label=legend, color=drawColor,
+                                   linewidth=1.2)
+        line._plot_color = color
         if text is not None:
-            text = " " + text
+            text = (" " + text) if text else text
             xmin, xmax = self.getGraphXLimits()
             delta = abs(xmax - xmin)
             if xmin > xmax:
                 xmax = xmin
             xmax -= 0.005 * delta
             line._infoText = self.ax.text(xmax, y, text,
-                                          color=color,
+                                          color=self._displayTextColor(color),
+                                          bbox=self.graph.labelBox(),
                                           horizontalalignment='left',
                                           verticalalignment='top')
         line._plot_options = ["ymarker"]
@@ -2233,6 +2662,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             if not len(self.ax2.lines):
                 self.enableAxis('right', False)
                 self._rightAxisEnabled = None
+        self._updateInPlotLegend()
         try:
             self.graph.draw()
         except ValueError:
@@ -2246,12 +2676,29 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
     def saveGraph(self, fileName, fileFormat='svg', dpi=None , **kw):
         # fileName can be also a StringIO or file instance
         fig = self.ax.figure
-        if dpi is not None:
-            fig.savefig(fileName, format=fileFormat, dpi=dpi)
-        else:
-            fig.savefig(fileName, format=fileFormat)
+        with self._exportStyle():
+            if dpi is not None:
+                fig.savefig(fileName, format=fileFormat, dpi=dpi,
+                            facecolor=fig.get_facecolor())
+            else:
+                fig.savefig(fileName, format=fileFormat,
+                            facecolor=fig.get_facecolor())
         fig = None
         return
+
+    def _emphasize(self, line):
+        """Active curve: ink colour, a bit thicker and above the others."""
+        line.set_color(self._displayColor(self._activeCurveColor))
+        info = line._plot_info
+        line.set_linewidth(info['linewidth'] + ACTIVE_LINEWIDTH_INCREMENT)
+        line.set_zorder(info.get('z', 1) + 0.5)
+
+    def _deemphasize(self, line):
+        info = line._plot_info
+        if _plotstyle.isDisplayable(info['color']):
+            line.set_color(self._displayColor(info['color']))
+        line.set_linewidth(info['linewidth'])
+        line.set_zorder(info.get('z', 1))
 
     def setActiveCurve(self, legend, replot=True):
         if not self._activeCurveHandling:
@@ -2280,33 +2727,29 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                         axes = self.ax2
                         break
         if handle is not None:
-            handle.set_color(self._activeCurveColor)
+            self._emphasize(handle)
         else:
             raise KeyError("Curve %s not found" % legend)
         if self._oldActiveCurve in self.ax.lines:
             if self._oldActiveCurve._plot_info['label'] != legend:
-                color = self._oldActiveCurve._plot_info['color']
-                self._oldActiveCurve.set_color(color)
+                self._deemphasize(self._oldActiveCurve)
         elif self._oldActiveCurve in self.ax2.lines:
             if self._oldActiveCurve._plot_info['label'] != legend:
-                color = self._oldActiveCurve._plot_info['color']
-                self._oldActiveCurve.set_color(color)
+                self._deemphasize(self._oldActiveCurve)
         elif self._oldActiveCurveLegend is not None:
             if self._oldActiveCurveLegend != handle._plot_info['label']:
                 done = False
                 for line2d in self.ax.lines:
                     label = line2d.get_label()
                     if label == self._oldActiveCurveLegend:
-                        color = line2d._plot_info['color']
-                        line2d.set_color(color)
+                        self._deemphasize(line2d)
                         done = True
                         break
                 if not done:
                     for line2d in self.ax2.lines:
                         label = line2d.get_label()
                         if label == self._oldActiveCurveLegend:
-                            color = line2d._plot_info['color']
-                            line2d.set_color(color)
+                            self._deemphasize(line2d)
                             break
         #update labels according to active curve???
         if hasattr(handle, "_plot_info"):
@@ -2337,6 +2780,8 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
 
     def setGraphTitle(self, title=""):
         self.ax.set_title(title)
+        self.graph._updateLayout()
+        self._updateInPlotLegend()
 
     def setGraphXLabel(self, label="X"):
         self.ax.set_xlabel(label)
@@ -2422,6 +2867,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                 if self.ax2.get_visible():
                     self.ax2.set_xscale('log')
             self.ax.set_xscale('log')
+            self.graph.applyFormatters()
         else:
             self._logX = False
             if hasattr(self.ax2, "get_visible"):
@@ -2430,6 +2876,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             self.ax.set_xscale('linear')
             # set_xscale restores the default formatter
             self._updateXTickFormatter()
+            self.graph.applyFormatters()
 
     def setYAxisAutoScale(self, flag=True):
         if flag:
@@ -2454,6 +2901,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                 if self.ax2.get_visible():
                     self.ax2.set_yscale('linear')
             self.ax.set_yscale('linear')
+        self.graph.applyFormatters()
 
     def addImage(self, data, legend=None, info=None,
                     replace=True, replot=True,
@@ -2663,24 +3111,32 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
     def isYAxisInverted(self):
         return self.ax.yaxis_inverted()
 
-    def showGrid(self, flag=True):
+    def _applyGrid(self, flag):
+        self._gridFlag = flag
+        style = self.graph.style
+        major = dict(color=style.grid, linewidth=0.7, linestyle='-')
+        minor = dict(color=style.minorGrid, linewidth=0.5, linestyle=':')
         if flag == 1:
             if hasattr(self.ax.xaxis, "set_tick_params"):
                 self.ax.xaxis.set_tick_params(which='major')
                 self.ax.yaxis.set_tick_params(which='major')
-            self.ax.grid(which='major')
+            self.ax.grid(True, which='major', **major)
         elif flag == 2:
             if hasattr(self.ax.xaxis, "set_tick_params"):
                 self.ax.xaxis.set_tick_params(which='both')
                 self.ax.yaxis.set_tick_params(which='both')
-            self.ax.grid(which='both')
+            self.ax.grid(True, which='major', **major)
+            self.ax.grid(True, which='minor', **minor)
         elif flag:
             if hasattr(self.ax.xaxis, "set_tick_params"):
                 self.ax.xaxis.set_tick_params(which='major')
                 self.ax.yaxis.set_tick_params(which='major')
-            self.ax.grid(True)
+            self.ax.grid(True, which='major', **major)
         else:
             self.ax.grid(False)
+
+    def showGrid(self, flag=True):
+        self._applyGrid(flag)
         self.replot()
 
     def keepDataAspectRatio(self, flag=True):
