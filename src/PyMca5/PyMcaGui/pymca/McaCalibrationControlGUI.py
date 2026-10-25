@@ -53,8 +53,8 @@ class McaCalibrationControlGUI(qt.QWidget):
 
     def build(self):
         layout = qt.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(4)
 
         self.calbox =    None
         self.calbut =    None
@@ -64,12 +64,24 @@ class McaCalibrationControlGUI(qt.QWidget):
         self.calbut  = calibration.calbut
         self.calinfo = McaCalibrationInfoLine(self)
 
-        self.calmenu = qt.QMenu()
-        self.calmenu.addAction(QString("Edit"),    self._copysignal)
-        self.calmenu.addAction(QString("Compute") ,self._computesignal)
-        self.calmenu.addSeparator()
-        self.calmenu.addAction(QString("Load") ,   self._loadsignal)
-        self.calmenu.addAction(QString("Save") ,   self._savesignal)
+        self.calmenu = qt.QMenu(self)
+        for text, slot, tip in (
+                ("Edit Calibration\u2026", self._copysignal,
+                 "Copy the calibration of the active curve and edit it"),
+                ("Compute Calibration\u2026", self._computesignal,
+                 "Compute a calibration from peaks of the active curve"),
+                (None, None, None),
+                ("Load From File\u2026", self._loadsignal,
+                 "Load calibrations from a .calib file"),
+                ("Save To File\u2026", self._savesignal,
+                 "Save the calibrations to a .calib file")):
+            if text is None:
+                self.calmenu.addSeparator()
+                continue
+            action = self.calmenu.addAction(QString(text), slot)
+            action.setStatusTip(tip)
+            action.setToolTip(tip)
+        self.calbut.setMenu(self.calmenu)
 
         layout.addWidget(calibration)
         layout.addWidget(self.calinfo)
@@ -79,7 +91,6 @@ class McaCalibrationControlGUI(qt.QWidget):
         #self.connect(self.calbox,qt.SIGNAL("activated(const QString &)"),
         #            self._calboxactivated)
         self.calbox.activated.connect(self._calboxactivated)
-        self.calbut.clicked.connect(self._calbuttonclicked)
 
     def _calboxactivated(self, item=None):
         _logger.debug("Calibration box activated %s", qt.safe_str(item))
@@ -195,21 +206,25 @@ class McaCalibrationControlLine(qt.QWidget):
             self.setWindowTitle(name)
         self.l = qt.QHBoxLayout(self)
         self.l.setContentsMargins(0, 0, 0, 0)
-        self.l.setSpacing(0)
+        self.l.setSpacing(6)
         self.build()
 
     def build(self):
         widget = self
         callabel    = qt.QLabel(widget)
         callabel.setText(str("<b>%s</b>" % 'Calibration'))
-        self.calbox = SimpleComboBox(widget,
+        callabel.setToolTip("How the X axis of the plotted spectra is calibrated")
+        self.calbox = CalibrationComboBox(widget,
                                      options=['None',
                                               'Original (from Source)',
                                               'Internal (from Source OR PyMca)'])
         self.calbox.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Expanding,
                                                  qt.QSizePolicy.Fixed))
+        self.calbox.setAccessibleName("Calibration")
+        callabel.setBuddy(self.calbox)
         self.calbut = qt.QPushButton(widget)
         self.calbut.setText('Calibrate')
+        self.calbut.setToolTip("Edit, compute, load or save calibrations")
         self.calbut.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed,
                                                  qt.QSizePolicy.Fixed))
 
@@ -239,32 +254,27 @@ class McaCalibrationInfoLine(qt.QWidget):
     def build(self):
         layout= qt.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(6)
         parw = self
 
-        self.lab= qt.QLabel("<nobr><b>Active Curve Uses</b></nobr>", parw)
+        self.lab= qt.QLabel("<nobr><b>Active curve</b></nobr>", parw)
+        self.lab.setToolTip("Calibration of the active curve:\n"
+                            "energy = A + B \u00d7 channel + C \u00d7 channel\u00b2")
         layout.addWidget(self.lab)
 
-        lab= qt.QLabel("A:", parw)
-        layout.addWidget(lab)
-
-        self.AText= qt.QLineEdit(parw)
-        self.AText.setReadOnly(1)
-        layout.addWidget(self.AText)
-
-        lab= qt.QLabel("B:", parw)
-        layout.addWidget(lab)
-
-        self.BText= qt.QLineEdit(parw)
-        self.BText.setReadOnly(1)
-        layout.addWidget(self.BText)
-
-        lab= qt.QLabel("C:", parw)
-        layout.addWidget(lab)
-
-        self.CText= qt.QLineEdit(parw)
-        self.CText.setReadOnly(1)
-        layout.addWidget(self.CText)
+        for letter, attribute, tip in (
+                ("A", "AText", "A: constant term"),
+                ("B", "BText", "B: linear term (gain)"),
+                ("C", "CText", "C: quadratic term")):
+            lab= qt.QLabel(letter + ":", parw)
+            layout.addWidget(lab)
+            edit = qt.QLineEdit(parw)
+            edit.setReadOnly(1)
+            edit.setToolTip(tip)
+            edit.setAccessibleName("Calibration term " + letter)
+            lab.setBuddy(edit)
+            setattr(self, attribute, edit)
+            layout.addWidget(edit)
 
     def setParameters(self, pars, name = None):
         if name is not None:
@@ -291,6 +301,10 @@ class McaCalibrationInfoLine(qt.QWidget):
         self.caldict[self.currentcal]["C"] = pars["C"]
         self.caldict[self.currentcal]["order"] = order
 
+NO_CALIBRATION_TEXT = "\u2014"
+"""Shown in the A, B, C fields when the active curve has no calibration."""
+
+
 class SimpleComboBox(qt.QComboBox):
         def __init__(self, parent=None, name=None, options=['1','2','3']):
             qt.QComboBox.__init__(self,parent)
@@ -303,6 +317,24 @@ class SimpleComboBox(qt.QComboBox):
 
         def getCurrent(self):
             return   self.currentIndex(), qt.safe_str(self.currentText())
+
+
+class CalibrationComboBox(SimpleComboBox):
+    """Calibration selector that explains each choice on hover."""
+    TOOLTIPS = {
+        'None': "Use channel numbers on the X axis",
+        'Original (from Source)': "Use the calibration stored in the data file",
+        'Internal (from Source OR PyMca)':
+            "Use the calibration stored in the file, or the one set in PyMca",
+    }
+
+    def setOptions(self, options=['1','2','3']):
+        SimpleComboBox.setOptions(self, options)
+        for index, item in enumerate(options):
+            tip = self.TOOLTIPS.get(item)
+            if tip is None:
+                tip = "Calibration \u201c%s\u201d, created in PyMca or loaded from a file" % item
+            self.setItemData(index, tip, qt.Qt.ToolTipRole)
 
 
 if __name__ == '__main__':

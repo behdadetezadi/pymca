@@ -30,6 +30,7 @@ __copyright__ = "European Synchrotron Radiation Facility, Grenoble, France"
 
 import logging
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui.io import SelectionHelp
 QTVERSION = qt.qVersion()
 
 _logger = logging.getLogger(__name__)
@@ -56,11 +57,13 @@ class QSelectorWidget(qt.QWidget):
 
         self.addButton = qt.QPushButton(buttonBox)
         self.addButton.setText("ADD")
+        SelectionHelp.setTip(self.addButton, "ADD")
         self.removeButton = qt.QPushButton(buttonBox)
         self.removeButton.setText("REMOVE")
+        SelectionHelp.setTip(self.removeButton, "REMOVE")
         self.replaceButton = qt.QPushButton(buttonBox)
         self.replaceButton.setText("REPLACE")
-
+        SelectionHelp.setTip(self.replaceButton, "REPLACE")
         self.buttonBoxLayout.addWidget(self.addButton)
         self.buttonBoxLayout.addWidget(self.removeButton)
         self.buttonBoxLayout.addWidget(self.replaceButton)

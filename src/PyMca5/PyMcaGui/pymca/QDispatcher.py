@@ -31,6 +31,7 @@ import sys
 import traceback
 import logging
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui import PyMcaTheme
 QTVERSION = qt.qVersion()
 from PyMca5.PyMcaGui.io import QSourceSelector
 from . import QDataSource
@@ -93,12 +94,55 @@ class QDispatcher(qt.QWidget):
                          self._otherSignalsSlot)
 
         self._connectAutoRefresh()
+        self._setTabToolTips()
+
+        self.emptyHint = qt.QLabel(
+            "<b>No data source open</b><br>"
+            "Open a file to list its scans, spectra or images here.<br>"
+            "You can also drop a file on the window.", self)
+        self.emptyHint.setWordWrap(True)
+        self.emptyHint.setAlignment(qt.Qt.AlignHCenter | qt.Qt.AlignTop)
+        self.emptyHint.setContentsMargins(16, 24, 16, 16)
+        hintPalette = self.emptyHint.palette()
+        hintPalette.setColor(qt.QPalette.WindowText,
+                             PyMcaTheme.mutedTextColor(hintPalette))
+        self.emptyHint.setPalette(hintPalette)
 
         self.mainLayout.addWidget(self.sourceSelector)
         self.mainLayout.addWidget(self.tabWidget)
+        self.mainLayout.addWidget(self.emptyHint, 1)
         self.sourceSelector.sigSourceSelectorSignal.connect( \
                     self._sourceSelectorSlot)
+        self.sourceSelector.sigSourceSelectorSignal.connect( \
+                    self._updateEmptyHint)
         self.tabWidget.currentChanged[int].connect(self._tabChanged)
+        self._updateEmptyHint()
+
+    def sizeHint(self):
+        # Wide enough to show the scan table columns without scrolling
+        hint = qt.QWidget.sizeHint(self)
+        hint.setWidth(max(hint.width(), 450))
+        return hint
+
+    _TAB_TOOLTIPS = {
+        "SpecFile": "Spec files (.mca, .dat, .spec): scans, counters and MCA spectra",
+        "EdfFile": "ESRF Data Format and image files: images and stacks",
+        "HDF5": "HDF5 and NeXus files: browse groups and datasets",
+        "SPS": "Spec shared memory: live data from a running acquisition",
+    }
+
+    def _setTabToolTips(self):
+        # Tab titles are source type keys used by the code: describe, never rename.
+        for index in range(self.tabWidget.count()):
+            key = str(self.tabWidget.tabText(index))
+            if key in self._TAB_TOOLTIPS:
+                self.tabWidget.setTabToolTip(index, self._TAB_TOOLTIPS[key])
+
+    def _updateEmptyHint(self, ddict=None):
+        """Show guidance instead of empty tabs until a source is open."""
+        empty = self.sourceSelector.fileCombo.count() == 0
+        self.emptyHint.setVisible(empty)
+        self.tabWidget.setVisible(not empty)
 
     def _connectAutoRefresh(self):
         """Connect the HDF5 actions to the source selector

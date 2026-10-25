@@ -1,39 +1,66 @@
 <html>
-<body TEXT=#000000 BGCOLOR=#FFFFFF ALINK=#ff6600 LINK=#0000cc VLINK=#0000cc 
+<body TEXT=#000000 BGCOLOR=#FFFFFF ALINK=#ff6600 LINK=#0000cc VLINK=#0000cc
 marginwidth=10 marginheight=10  topmargin=10 leftmargin=10>
 <H3>Main Menu</H3>
 <a HREF=#File>File</a>
-<br><a HREF=#Tools>Mca Tools</a>
+<br><a HREF=#View>View</a>
+<br><a HREF=#Tools>Tools</a>
 <br><a HREF=#Window>Window</a>
 <br><a HREF=#Help>Help</a>
 
 <p><H3><a NAME=File>File</a></H3>
-Open - Offers the user to select the source of input data: Specfile,
-EDF file or SPEC shared memory.
-<br>Save - Not yet implemented.
-<br>Save as - Not yet implemented.
-<br>Print - Prints the graphics window.
-<br>Quit - Closes the application.
-<p><H3><a NAME=Tools>Mca Tools</a></H3>
-Hide Source - Hides the source selection widget allowing the use of
-a larger graphics display.
-<br>Show Source - Shows a previously hidden source selection widget.
-<br>Elements Info  - Shows a periodic table to get X-ray properties of the
-elements.
-<br>Identify Peaks - Shows table of Elements with emission lines close
-to a given energy.
-<br>Batch fitting - Calls the batch fitting tool.
-<br>PyMCA Post-batch - Calls a visual correlator. Only available under PyQt4.
-<br>ROI Imaging - Opens a stack of to perform ROI imaging. It needs PyQwt5.
-<br><H3><a NAME=Window>Window</a></H3>
-Allows customization of the way the MCA and SCAN windows are
-presented. By default the SCAN window is hidden.
-<br>&nbsp;
+Open Data File... (Ctrl+O) - Choose a data file to plot. You can also drop
+files on the window.
+<br>Open Live Data Source... - Connect to a running SPEC or BLISS session.
+<br>Load Example Data - Open one of the example files that come with PyMca.
+<br>Save (Ctrl+S) - Save what the current tab shows: the active spectrum, scan
+or image. The menu entry names what it will save.
+<br>Print... (Ctrl+P) - Prints the graphics window.
+<br>Load Configuration... - Load fit and display settings from an .ini file.
+<br>Save Configuration As... - Save the current settings to an .ini file.
+<br>Save Settings as Default... - Use the current settings every time PyMca
+starts.
+<br>Reset Saved Default Settings... - Go back to the built-in settings on the
+next start. If PyMca does not start properly, run <i>pymca --fresh</i> once.
+<br>Quit (Ctrl+Q) - Closes the application.
+
+<p><H3><a NAME=View>View</a></H3>
+Data Sources Panel (Ctrl+B) - Shows or hides the panel with the open files and
+their content. Hide it to get a larger plot.
+<br>MCA Spectra (Ctrl+1), Scans (Ctrl+2) - Go to the MCA or SCAN tab.
+<br>Full Screen (F11) - Uses the whole screen.
+
+<p><H3><a NAME=Tools>Tools</a></H3>
+<b>Spectrum Analysis</b>
+<br>Identify Peaks... (Ctrl+I) - Shows a table of elements with emission lines
+close to a given energy.
+<br>Elements Info... (Ctrl+E) - Shows a periodic table to get X-ray properties
+of the elements.
+<br>Material Transmission... - Computes X-ray attenuation and transmission of
+materials.
+<p><b>Batch Processing</b>
+<br>Batch Fitting... - Fits many spectra with the same configuration.
+<br>Convert MCA to EDF... - Converts spectra to EDF images.
+<p><b>Imaging</b>
+<br>RGB Correlator... - Compares images as colour channels.
+<br>ROI Imaging... - Builds element maps from a stack of spectra.
+<p><b>Specialized</b> (shown when the needed components are installed)
+<br>XIA Correct..., XMI-MSIM PyMca..., Sum Rules Tool..., Tomography
+Reconstruction...
+
+<p><H3><a NAME=Window>Window</a></H3>
+Lists and arranges the windows inside the main window.
+
 <p><H3><a NAME=Help>Help</a></H3>
-Main Menu - You already know, don't you?
-<br>Data Display HOWTO - Data display related information.
+Getting Started (F1) - A short guide to opening, plotting and fitting data.
+<br>Keyboard Shortcuts... - Lists the keyboard shortcuts.
 <br>MCA HOWTO - Common MCA operations information.
-<br>About - Shows the PyMca version.
+<br>Data Display HOWTO - Data display related information.
+<br>Menu Reference - This page.
+<br>Online Documentation - Opens the PyMca documentation in your browser.
+<br>What's New - Lists the changes of each version.
+<br>About PyMca - Shows the PyMca version and the versions of the libraries it
+uses. Use <i>Copy Version Info</i> when you report a problem.
 <br>About Qt - Shows the Qt version used.
 </body>
 </html>

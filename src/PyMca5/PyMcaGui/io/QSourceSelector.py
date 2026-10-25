@@ -71,11 +71,19 @@ class QSourceSelector(qt.QWidget):
         # --- file combo/open/close
         self.lastInputDir = PyMcaDirs.inputDir
         self.fileWidget= qt.QWidget(self)
-        fileWidgetLayout= qt.QHBoxLayout(self.fileWidget)
-        fileWidgetLayout.setContentsMargins(0, 0, 0, 0)
-        fileWidgetLayout.setSpacing(0)
+        fileWidgetLayout= qt.QGridLayout(self.fileWidget)
+        fileWidgetLayout.setContentsMargins(6, 6, 6, 6)
+        fileWidgetLayout.setHorizontalSpacing(4)
+        fileWidgetLayout.setVerticalSpacing(4)
         self.fileCombo  = qt.QComboBox(self.fileWidget)
         self.fileCombo.setEditable(0)
+        self.fileCombo.setSizeAdjustPolicy(
+            qt.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.fileCombo.setMinimumContentsLength(12)
+        self.fileCombo.setToolTip("Open data sources. Pick one to browse its content below")
+        self.fileCombo.setAccessibleName("Data source")
+        if hasattr(self.fileCombo, "setPlaceholderText"):
+            self.fileCombo.setPlaceholderText("No data source open")
         self.mapCombo= {}
         openButton= qt.QPushButton(self.fileWidget)
 
@@ -88,32 +96,37 @@ class QSourceSelector(qt.QWidget):
             self.specIcon   = qt.QIcon(qt.QPixmap(icons.IconDict["spec"]))
 
         openButton.setIcon(self.openIcon)
-        openButton.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
-        openButton.setToolTip("Open new file data source")
+        openButton.setText("Open\u2026")
+        openButton.setToolTip("Open a data file (Ctrl+O)")
+        openButton.setAccessibleName("Open data file")
 
         closeButton= qt.QPushButton(self.fileWidget)
         closeButton.setIcon(self.closeIcon)
-        closeButton.setToolTip("Close current data source")
+        closeButton.setText("Close")
+        closeButton.setToolTip("Close the selected data source")
+        closeButton.setAccessibleName("Close data source")
 
         refreshButton= qt.QPushButton(self.fileWidget)
         refreshButton.setIcon(self.reloadIcon)
-        refreshButton.setToolTip("Refresh data source (F5)")
+        refreshButton.setToolTip("Reload the selected data source from disk (F5)")
+        refreshButton.setAccessibleName("Reload data source")
 
         specButton= qt.QPushButton(self.fileWidget)
         specButton.setIcon(self.specIcon)
         if BLISS:
             specButton.setToolTip("Open data acquisition source")
+            specButton.setAccessibleName("Open data acquisition source")
         else:
             specButton.setToolTip("Open new shared memory source")
+            specButton.setAccessibleName("Open shared memory source")
 
         self._autoRefreshActive = False
         
         self._autoRefreshTimer = qt.QTimer(self)
         self._autoRefreshTimer.setInterval(1000)
 
-        closeButton.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
-        specButton.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
-        refreshButton.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
+        for button in (openButton, closeButton, specButton, refreshButton):
+            button.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
 
         openButton.clicked.connect(self._openFileSlot)
         closeButton.clicked.connect(self.closeFile)
@@ -131,21 +144,24 @@ class QSourceSelector(qt.QWidget):
             _logger.debug("Using deprecated signal")
             self.fileCombo.activated[str].connect(self._fileSelection)
 
-        fileWidgetLayout.addWidget(self.fileCombo)
-        fileWidgetLayout.addWidget(openButton)
-        fileWidgetLayout.addWidget(closeButton)
-        fileWidgetLayout.addWidget(specButton)
+        fileWidgetLayout.addWidget(self.fileCombo, 0, 0, 1, 5)
+        fileWidgetLayout.addWidget(openButton, 1, 0)
+        fileWidgetLayout.addWidget(closeButton, 1, 1)
+        fileWidgetLayout.setColumnStretch(2, 1)
+        fileWidgetLayout.addWidget(specButton, 1, 3)
         if sys.platform == "win32":specButton.hide()
-        fileWidgetLayout.addWidget(refreshButton)
-        
+        fileWidgetLayout.addWidget(refreshButton, 1, 4)
 
+        self.openButton = openButton
+        self.closeButton = closeButton
         self.specButton = specButton
         if pluginsIcon:
             self.pluginsButton = qt.QPushButton(self.fileWidget)
             self.pluginsButton.setIcon(qt.QIcon(qt.QPixmap(icons.IconDict["plugin"])))
             self.pluginsButton.setToolTip("Plugin handling")
+            self.pluginsButton.setAccessibleName("Plugin handling")
             self.pluginsButton.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Minimum))
-            fileWidgetLayout.addWidget(self.pluginsButton)
+            fileWidgetLayout.addWidget(self.pluginsButton, 1, 5)
         self.mainLayout.addWidget(self.fileWidget)
 
     def _reload(self, autorefresh=False):

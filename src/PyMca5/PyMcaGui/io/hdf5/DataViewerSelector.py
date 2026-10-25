@@ -32,6 +32,7 @@ import logging
 _logger = logging.getLogger(__name__)
 
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui.io import SelectionHelp
 from PyMca5.PyMcaGui.io.hdf5.Hdf5NodeView import Hdf5NodeViewer
 from silx.gui.data import DataViews
 from silx.gui.data.DataViewer import DataViewer
@@ -54,11 +55,13 @@ class SelectorFromDataViewer(Hdf5NodeViewer):
 
         self.addButton = qt.QPushButton(buttonBox)
         self.addButton.setText("ADD")
+        SelectionHelp.setTip(self.addButton, "ADD")
         self.removeButton = qt.QPushButton(buttonBox)
         self.removeButton.setText("REMOVE")
+        SelectionHelp.setTip(self.removeButton, "REMOVE")
         self.replaceButton = qt.QPushButton(buttonBox)
         self.replaceButton.setText("REPLACE")
-
+        SelectionHelp.setTip(self.replaceButton, "REPLACE")
         self.buttonBoxLayout.addWidget(self.addButton)
         self.buttonBoxLayout.addWidget(self.removeButton)
         self.buttonBoxLayout.addWidget(self.replaceButton)

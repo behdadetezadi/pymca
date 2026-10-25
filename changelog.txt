@@ -1,6 +1,20 @@
 VERSION 5.9.7
 -------------
 
+- GUI. Easier first steps: a welcome page explains how to open data and what to do next, files can be dropped on the window and the data sources panel says what to do while empty.
+
+- GUI. Main window: menus regrouped (new View menu, Tools grouped by task), labelled toolbar, status bar showing the open file and what is plotted, keyboard shortcuts, Getting Started and Keyboard Shortcuts help, About dialog with copyable version information.
+
+- GUI. File | Open and Save act directly instead of showing a menu under the mouse pointer. Save names what it saves (spectrum, scan or image).
+
+- GUI. Tooltips for the calibration controls, the ADD, REMOVE and REPLACE buttons, the Auto options and the data source tabs. The Calibrate button shows its menu arrow.
+
+- GUI. Clearer messages when no curve is selected, a curve cannot be fitted or a calibration file cannot be read. Placeholders such as XXXXXXXXXX and ?????? are no longer shown.
+
+- GUI. The main window needs far less width (cursor position and HKL fields were sized by the widest glyph of the font) and fits a 1366 pixel wide screen.
+
+- GUI. The main plot area no longer shows minimize, maximize and close buttons in the menu bar (close hid all the plots). Use the Fusion style where Qt would use its legacy style.
+
 - GUI. Support dark mode.
 
 - CLI. Common command line interface for all applications, with --help.

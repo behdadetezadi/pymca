@@ -157,12 +157,11 @@ class HKL(qt.QWidget):
         self.h.setReadOnly(True)
         fmetrics = self.h.fontMetrics()
         fmtext = '##.####'
-        if hasattr(fmetrics, "maxWidth"):
-            width = fmetrics.maxWidth()*len(fmtext)
+        # width of the text, not of the widest glyph times the number of characters
+        if hasattr(fmetrics, "horizontalAdvance"):
+            width = fmetrics.horizontalAdvance(fmtext) + 12
         else:
-            #deprecated
-            _logger.info("Using deprecated method")
-            width = fmetrics.width(fmtext)
+            width = fmetrics.width(fmtext) + 12
         self.h.setFixedWidth(width)
 
         klabel = qt.QLabel(self)

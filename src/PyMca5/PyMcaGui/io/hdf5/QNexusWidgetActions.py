@@ -30,6 +30,7 @@ __copyright__ = "European Synchrotron Radiation Facility, Grenoble, France"
 import sys
 import logging
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui.io import SelectionHelp
 
 _logger = logging.getLogger(__name__)
 
@@ -58,11 +59,13 @@ class QNexusWidgetActions(qt.QWidget):
         self.autoBoxLayout.setSpacing(0)
         self.autoOffBox = qt.QCheckBox(autoBox)
         self.autoOffBox.setText("Auto OFF")
+        SelectionHelp.setTip(self.autoOffBox, "Auto OFF")
         self.autoAddBox = qt.QCheckBox(autoBox)
         self.autoAddBox.setText("Auto ADD")
+        SelectionHelp.setTip(self.autoAddBox, "Auto ADD")
         self.autoReplaceBox = qt.QCheckBox(autoBox)
         self.autoReplaceBox.setText("Auto REPLACE")
-
+        SelectionHelp.setTip(self.autoReplaceBox, "Auto REPLACE")
         row = 0
         self.autoRefreshBox = qt.QCheckBox(autoBox)
         self.autoRefreshBox.setText("Auto REFRESH")
@@ -109,11 +112,13 @@ class QNexusWidgetActions(qt.QWidget):
 
         self.addButton = qt.QPushButton(buttonBox)
         self.addButton.setText("ADD")
+        SelectionHelp.setTip(self.addButton, "ADD")
         self.removeButton = qt.QPushButton(buttonBox)
         self.removeButton.setText("REMOVE")
+        SelectionHelp.setTip(self.removeButton, "REMOVE")
         self.replaceButton = qt.QPushButton(buttonBox)
         self.replaceButton.setText("REPLACE")
-
+        SelectionHelp.setTip(self.replaceButton, "REPLACE")
         self.buttonBoxLayout.addWidget(self.addButton)
         self.buttonBoxLayout.addWidget(self.removeButton)
         self.buttonBoxLayout.addWidget(self.replaceButton)

@@ -60,7 +60,7 @@ class McaROIWidget(qt.QWidget):
         ##############
         self.headerLabel = qt.QLabel(self)
         self.headerLabel.setAlignment(qt.Qt.AlignHCenter)
-        self.setHeader('<b>Channel ROIs of XXXXXXXXXX<\b>')
+        self.setHeader('Channel ROIs of the active curve')
         layout.addWidget(self.headerLabel)
         ##############
         self.mcaROITable     = McaROITable(self)
@@ -279,7 +279,7 @@ class McaROIWidget(qt.QWidget):
             text = kw['header']
         else:
             text = ""
-        self.headerLabel.setText("<b>%s<\b>" % text)
+        self.headerLabel.setText("<b>%s</b>" % text)
 
     def emitSignal(self, ddict):
         self.sigMcaROIWidgetSignal.emit(ddict)
@@ -365,11 +365,11 @@ class McaROITable(qt.QTableWidget):
                 if 'rawcounts' in roi:
                     rawcounts= QString("%6g" % (roi['rawcounts']))
                 else:
-                    rawcounts = " ?????? "
+                    rawcounts = " \u2014 "
                 if 'netcounts' in roi:
                     netcounts= QString("%6g" % (roi['netcounts']))
                 else:
-                    netcounts = " ?????? "
+                    netcounts = " \u2014 "
                 fields  = [ROI,roitype,fromdata,todata,rawcounts,netcounts]
                 col = 0
                 for field in fields:
@@ -441,12 +441,12 @@ class McaROITable(qt.QTableWidget):
         if 'rawcounts' in roi:
             rawcounts= QString("%6g" % (roi['rawcounts']))
         else:
-            rawcounts = " ?????? "
+            rawcounts = " \u2014 "
         self.roidict[key]['rawcounts']   = rawcounts
         if 'netcounts' in roi:
             netcounts= QString("%6g" % (roi['netcounts']))
         else:
-            netcounts = " ?????? "
+            netcounts = " \u2014 "
         self.roidict[key]['netcounts']   = netcounts
         fields  = [ROI,roitype,fromdata,todata,rawcounts,netcounts]
         col = 0

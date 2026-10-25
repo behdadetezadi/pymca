@@ -139,6 +139,8 @@ class PlotWindow(PlotWidget.PlotWidget):
         if control:
             self.graphControlButton = qt.QPushButton(self.graphBottom)
             self.graphControlButton.setText("Options")
+            self.graphControlButton.setToolTip(
+                "Plot options: legends, crosshair and panning with the arrow keys")
             self.graphControlButton.setAutoDefault(False)
             self.graphBottomLayout.addWidget(self.graphControlButton)
             self.graphControlButton.clicked.connect(self._graphControlClicked)
@@ -151,13 +153,17 @@ class PlotWindow(PlotWidget.PlotWidget):
             self._xPos = qt.QLineEdit(self.graphBottom)
             self._xPos.setText('------')
             self._xPos.setReadOnly(1)
+            self._xPos.setToolTip("X position of the mouse pointer in the plot")
+            self._xPos.setAccessibleName("X position")
             fm = self._xPos.fontMetrics()
             fmtext = '##############'
-            if hasattr(fm, "maxWidth"):
-                self._xPos.setFixedWidth(fm.maxWidth() * len(fmtext))
+            # width of the text, not of the widest glyph of the font times
+            # the number of characters (that made the window needlessly wide)
+            if hasattr(fm, "horizontalAdvance"):
+                textWidth = fm.horizontalAdvance(fmtext)
             else:
-                _logger.debug("Using obsolete method")
-                self._xPos.setFixedWidth(fm.width(fmtext))
+                textWidth = fm.width(fmtext)
+            self._xPos.setFixedWidth(textWidth + 12)
             self.graphBottomLayout.addWidget(self._xPos)
 
             label=qt.QLabel(self.graphBottom)
@@ -167,13 +173,17 @@ class PlotWindow(PlotWidget.PlotWidget):
             self._yPos = qt.QLineEdit(self.graphBottom)
             self._yPos.setText('------')
             self._yPos.setReadOnly(1)
+            self._yPos.setToolTip("Y position of the mouse pointer in the plot")
+            self._yPos.setAccessibleName("Y position")
             fm = self._yPos.fontMetrics()
             fmtext = '##############'
-            if hasattr(fm, "maxWidth"):
-                self._yPos.setFixedWidth(fm.maxWidth() * len(fmtext))
+            # width of the text, not of the widest glyph of the font times
+            # the number of characters (that made the window needlessly wide)
+            if hasattr(fm, "horizontalAdvance"):
+                textWidth = fm.horizontalAdvance(fmtext)
             else:
-                _logger.debug("Using obsolete method")
-                self._yPos.setFixedWidth(fm.width(fmtext))
+                textWidth = fm.width(fmtext)
+            self._yPos.setFixedWidth(textWidth + 12)
             self.graphBottomLayout.addWidget(self._yPos)
             self.graphBottomLayout.addWidget(qt.HorizontalSpacer(self.graphBottom))
         widget.layout().addWidget(self.graphBottom, 0)
@@ -846,7 +856,7 @@ class PlotWindow(PlotWidget.PlotWidget):
                 self.tabifyDockWidget(self.legendDockWidget,
                                       self.roiDockWidget)
             self.roiWidget.sigMcaROIWidgetSignal.connect(self._roiSignal)
-            self.roiDockWidget.setWindowTitle(self.windowTitle()+(" ROI"))
+            self.roiDockWidget.setWindowTitle("Regions of Interest")
             # initialize with the ICR
             self._roiSignal({'event': "AddROI"})
             self.roiDockWidget.raise_()
@@ -1326,17 +1336,17 @@ class PlotWindow(PlotWidget.PlotWidget):
         if activeCurve is None:
             xproc = None
             yproc = None
-            self.roiWidget.setHeader('<b>ROIs of XXXXXXXXXX<\b>')
+            self.roiWidget.setHeader('No active curve: select one to see its ROI counts')
         elif len(activeCurve):
             x, y, legend = activeCurve[0:3]
             idx = argsort(x, kind='mergesort')
             xproc = take(x, idx)
             yproc = take(y, idx)
-            self.roiWidget.setHeader('<b>ROIs of %s<\b>' % legend)
+            self.roiWidget.setHeader('ROIs of %s' % legend)
         else:
             xproc = None
             yproc = None
-            self.roiWidget.setHeader('<b>ROIs of XXXXXXXXXX<\b>')
+            self.roiWidget.setHeader('No active curve: select one to see its ROI counts')
         for key in roiList:
             #roiDict[key]['rawcounts'] = " ?????? "
             #roiDict[key]['netcounts'] = " ?????? "

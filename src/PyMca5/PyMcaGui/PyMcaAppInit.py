@@ -228,6 +228,9 @@ def _init_qt_after(app, cli_args):
     Call this after instantiating the Qt application.
     """
     from PyMca5.PyMcaGui import PyMcaQt as qt
+    from PyMca5.PyMcaGui import PyMcaTheme
+
+    PyMcaTheme.useReadableStyle(app)
 
     if cli_args and cli_args.binding:
         if cli_args.binding.lower() != qt.BINDING.lower():

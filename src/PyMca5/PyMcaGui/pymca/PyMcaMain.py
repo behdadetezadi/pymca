@@ -48,6 +48,7 @@ if sys.platform == 'win32':
 from PyMca5.PyMcaMisc import CliUtils
 
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui import PyMcaTheme
 from PyMca5.PyMcaGui.io import PyMcaFileDialogs
 QTVERSION = qt.qVersion()
 
@@ -60,6 +61,7 @@ except Exception:
     pass
 
 from PyMca5.PyMcaGui.pymca import PyMcaMdi
+from PyMca5.PyMcaGui.pymca import PyMcaWelcome
 IconDict = PyMcaMdi.IconDict
 IconDict0 = PyMcaMdi.IconDict0
 QString = qt.safe_str
@@ -208,12 +210,6 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             self._xrfmcTool = None
             self._sumRulesTool = None
             self.__reconsWidget = None
-            self.openMenu = qt.QMenu()
-            self.openMenu.addAction("PyMca Configuration", self.openSource)
-            self.openMenu.addAction("Data Source",
-                         self.sourceWidget.sourceSelector._openFileSlot)
-            self.openMenu.addAction("Load Training Data",
-                                        self.loadTrainingData)
             self.trainingDataMenu = None
 
             self.__useTabWidget = True
@@ -243,7 +239,11 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
                 self.mainTabWidget.addTab(self.scanWindow, "SCAN")
                 if OBJECT3D or isSilxGLAvailable:
                     self.mainTabWidget.addTab(self.glWindow, "OpenGL")
-                self.mdi.addSubWindow(self.mainTabWidget)
+                subWindow = self.mdi.addSubWindow(self.mainTabWidget)
+                # The plot area is not a document: no minimize/maximize/close
+                # buttons in the menu bar corner (close would hide all plots).
+                subWindow.setWindowFlags(qt.Qt.SubWindow |
+                                         qt.Qt.CustomizeWindowHint)
                 #print "Markus patch"
                 #self.mainTabWidget.show()
                 #print "end Markus patch"
@@ -258,6 +258,7 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
                          self.dispatcherReplaceSelectionSlot)
                 self.mainTabWidget.currentChanged[int].connect( \
                     self.currentTabIndexChanged)
+                self._initUiChrome()
 
             self.sourceWidget.sigOtherSignals.connect( \
                          self.dispatcherOtherSignalsSlot)
@@ -315,6 +316,215 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             else:
                 value = False
             self.imageWindowDict[key].setPlotEnabled(value)
+
+    # ------------------------------------------------------------------
+    # Window chrome: status bar, empty state, drag and drop
+    # ------------------------------------------------------------------
+    def _initUiChrome(self):
+        self.setAcceptDrops(True)
+        self._baseTitle = self.windowTitle()
+        self.statusBar().setSizeGripEnabled(True)
+        self.statusSummary = qt.QLabel()
+        self.statusSummary.setContentsMargins(0, 0, 8, 0)
+        self.statusSummary.setToolTip("Current data source and what is plotted")
+        self.statusBar().addPermanentWidget(self.statusSummary)
+
+        self.mainTabWidget.setTabToolTip(
+            self.mainTabWidget.indexOf(self.mcaWindow),
+            "MCA spectra: plot, calibrate and fit (Ctrl+1)")
+        self.mainTabWidget.setTabToolTip(
+            self.mainTabWidget.indexOf(self.scanWindow),
+            "Scans: plot counters and scan data (Ctrl+2)")
+        if OBJECT3D or isSilxGLAvailable:
+            self.mainTabWidget.setTabToolTip(
+                self.mainTabWidget.indexOf(self.glWindow),
+                "3D view of the selected data (needs OpenGL)")
+        self.mainTabWidget.currentChanged[int].connect(self._updateSaveAction)
+        self.mainTabWidget.currentChanged[int].connect(self._updateChrome)
+
+        central = self.mcaWindow.centralWidget()
+        self.welcome = PyMcaWelcome.WelcomeWidget(
+            central,
+            openShortcut=self.actionOpen.shortcut().toString(
+                qt.QKeySequence.NativeText))
+        self.welcome.sigOpenFile.connect(self.onOpen)
+        self.welcome.sigLoadExample.connect(self.loadTrainingData)
+        self.welcome.sigShowGuide.connect(self.showQuickStart)
+        self.welcome.sigShowDocumentation.connect(self.onWebDocumentation)
+        central.installEventFilter(self)
+        self.welcome.setGeometry(central.rect())
+
+        self.sourceFrame.installEventFilter(self)
+        self.sourceWidget.sourceSelector.sigSourceSelectorSignal.connect(
+            self._sourceEvent)
+        # Connected after the slots that draw: the status is refreshed as soon
+        # as the plot has changed, not at the next timer tick.
+        self.sourceWidget.sigAddSelection.connect(self._updateChrome)
+        self.sourceWidget.sigRemoveSelection.connect(self._updateChrome)
+        self.sourceWidget.sigReplaceSelection.connect(self._updateChrome)
+
+        # Curves may also be added or removed by plugins and tools, which do
+        # not go through the dispatcher: a light periodic check keeps the
+        # status in sync with what is really plotted.
+        self._chromeTimer = qt.QTimer(self)
+        self._chromeTimer.setInterval(500)
+        self._chromeTimer.timeout.connect(self._updateChrome)
+        self._chromeTimer.start()
+        self._updateSaveAction()
+        self._updateChrome()
+
+    def eventFilter(self, obj, event):
+        eventType = event.type()
+        if obj is self.sourceFrame:
+            if eventType in (qt.QEvent.Show, qt.QEvent.Hide):
+                self.actionToggleSource.setChecked(
+                    not self.sourceFrame.isHidden())
+        elif eventType in (qt.QEvent.Resize, qt.QEvent.Show):
+            central = self.mcaWindow.centralWidget()
+            if obj is central:
+                self.welcome.setGeometry(central.rect())
+                self.welcome.raise_()
+        return qt.QMainWindow.eventFilter(self, obj, event)
+
+    @staticmethod
+    def _plural(count, singular, plural):
+        return "%d %s" % (count, singular if count == 1 else plural)
+
+    def _updateChrome(self, *args):
+        """Keep the empty state, status bar and window title truthful."""
+        try:
+            combo = self.sourceWidget.sourceSelector.fileCombo
+            nSources = combo.count()
+            sourceName = qt.safe_str(combo.currentText())
+            nSpectra = len(self.mcaWindow.getAllCurves(just_legend=True))
+            nScans = len(self.scanWindow.getAllCurves(just_legend=True))
+            nImages = len(self.imageWindowDict)
+        except Exception:
+            _logger.debug("Cannot update window status", exc_info=True)
+            return
+
+        if nSpectra + nScans + nImages > 0:
+            self.welcome.setVisible(False)
+        else:
+            self.welcome.setMode("select" if nSources else "start", sourceName)
+            self.welcome.setVisible(True)
+            self.welcome.raise_()
+
+        if not nSources:
+            summary = "No data source open"
+        else:
+            parts = []
+            if nSpectra:
+                parts.append(self._plural(nSpectra, "spectrum", "spectra"))
+            if nScans:
+                parts.append(self._plural(nScans, "scan curve", "scan curves"))
+            if nImages:
+                parts.append(self._plural(nImages, "image", "images"))
+            summary = "%s \u00b7 %s" % (
+                sourceName,
+                (", ".join(parts) + " plotted") if parts else "nothing plotted yet")
+        if self.statusSummary.text() != summary:
+            self.statusSummary.setText(summary)
+        title = ("%s \u2013 %s" % (sourceName, self._baseTitle)) if nSources \
+            else self._baseTitle
+        if self.windowTitle() != title:
+            self.setWindowTitle(title)
+
+    def _sourceEvent(self, ddict):
+        event = ddict.get("event")
+        if event == "NewSourceSelected":
+            if self.sourceFrame.isHidden():
+                self._setSourceVisible(True)
+            self.statusBar().showMessage("Opened %s" % ddict["combokey"], 6000)
+        elif event == "SourceClosed":
+            self.statusBar().showMessage("Closed %s" % ddict["combokey"], 4000)
+        qt.QTimer.singleShot(0, self._updateChrome)
+
+    # drag and drop: open files by dropping them anywhere on the window
+    @staticmethod
+    def _droppedFiles(mimeData):
+        if not mimeData.hasUrls():
+            return []
+        return [url.toLocalFile() for url in mimeData.urls()
+                if url.isLocalFile() and os.path.isfile(url.toLocalFile())]
+
+    def dragEnterEvent(self, event):
+        if self._droppedFiles(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        files = self._droppedFiles(event.mimeData())
+        if not files:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        # let the drag finish before any (possibly modal) dialog opens
+        qt.QTimer.singleShot(0, lambda: self._openDroppedFiles(files))
+
+    def _openDroppedFiles(self, files):
+        for filename in files:
+            self.openDataFile(filename)
+
+    # view actions
+    def _setSourceVisible(self, visible=True):
+        if visible:
+            self.sourceFrame.show()
+            self.sourceFrame.raise_()
+        else:
+            self.sourceFrame.hide()
+
+    def _updateViewActions(self):
+        self.actionToggleSource.setChecked(not self.sourceFrame.isHidden())
+        self.actionFullScreen.setChecked(self.isFullScreen())
+
+    def _showMcaTab(self):
+        self.mainTabWidget.setCurrentWidget(self.mcaWindow)
+
+    def _showScanTab(self):
+        self.mainTabWidget.setCurrentWidget(self.scanWindow)
+
+    def _setFullScreen(self, checked):
+        if checked:
+            self.showFullScreen()
+        else:
+            self.showNormal()
+
+    # help
+    def showQuickStart(self):
+        PyMcaWelcome.QuickStartDialog(self).exec()
+
+    def _shortcutSections(self):
+        labels = {self.actionSaveAs: "Save the data of the current tab"}
+
+        def entries(actions):
+            result = []
+            for action in actions:
+                if action.shortcut().isEmpty():
+                    continue
+                label = labels.get(action) or \
+                    action.text().replace("&", "").rstrip(u"\u2026")
+                result.append((label, action.shortcut().toString(
+                    qt.QKeySequence.NativeText)))
+            return result
+
+        return [
+            ("File", entries([self.actionOpen, self.actionSaveAs,
+                              self.actionPrint, self.actionLoadConfig,
+                              self.actionSaveConfig, self.actionQuit])),
+            ("View", entries([self.actionToggleSource, self.actionShowMca,
+                              self.actionShowScan, self.actionFullScreen])),
+            ("Tools", entries([action for _, action in self.toolActions])),
+            ("Data sources", [("Reload the selected source", "F5")]),
+            ("Help", entries([self.actionQuickStart])),
+        ]
+
+    def showShortcuts(self):
+        PyMcaWelcome.ShortcutsDialog(self, self._shortcutSections()).exec()
 
     def _is2DSelection(self, ddict):
         if 'imageselection' in ddict:
@@ -909,132 +1119,264 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         if 'Configuration' in ddict:
             self.scanWindow.scanFit.setConfiguration(ddict['Configuration'])
 
+    def _newAction(self, text, slot, shortcut=None, tip=None, iconName=None,
+                   iconText=None, checkable=False):
+        """Create an action with a tooltip that also teaches its shortcut."""
+        action = qt.QAction(QString(text), self)
+        if iconName is not None:
+            action.setIcon(self.Icons[iconName])
+        if iconText is not None:
+            action.setIconText(iconText)
+        tooltip = tip or text.replace("&", "").rstrip(u"\u2026")
+        if shortcut:
+            keys = qt.QKeySequence(shortcut)
+            action.setShortcut(keys)
+            tooltip += " (%s)" % keys.toString(qt.QKeySequence.NativeText)
+        action.setToolTip(tooltip)
+        if tip:
+            action.setStatusTip(tip)
+        if checkable:
+            action.setCheckable(True)
+            action.triggered.connect(lambda checked=False, f=slot: f(checked))
+        else:
+            action.triggered.connect(lambda checked=False, f=slot: f())
+        return action
+
+    def _createActions(self):
+        new = self._newAction
+        self.actionOpen = new(
+            "&Open Data File\u2026", self.onOpen, "Ctrl+O",
+            "Choose a data file to plot", "fileopen", "Open")
+        self.actionOpenLive = new(
+            "Open &Live Data Source\u2026", self.onOpenLive, None,
+            "Connect to a running SPEC or BLISS session")
+        self.actionSaveAs = new(
+            "&Save\u2026", self.onSaveAs, "Ctrl+S",
+            "Save the data shown in the current tab", "filesave", "Save")
+        self.actionLoadConfig = new(
+            "Lo&ad Configuration\u2026", self.openSource, "Ctrl+Shift+O",
+            "Load fit and display settings from an .ini file")
+        self.actionSaveConfig = new(
+            "Save &Configuration As\u2026", self._onSaveAs, "Ctrl+Shift+S",
+            "Save the current fit and display settings to an .ini file")
+        self.actionSave = new(
+            "Save Settings as &Default\u2026", self.onSave, None,
+            "Use the current settings every time PyMca starts")
+        self.actionPurge = new(
+            "&Reset Saved Default Settings\u2026", self.onPurge, None,
+            "Go back to the built-in settings on the next start")
+        self.actionPrint = new(
+            "&Print\u2026", self.onPrint, "Ctrl+P",
+            "Print the plot of the current tab", "fileprint", "Print")
+        self.actionQuit = new(
+            "&Quit", qt.QApplication.instance().closeAllWindows, "Ctrl+Q",
+            "Close PyMca")
+        self.exampleActions = []
+        for label, key in PyMcaWelcome.WelcomeWidget.EXAMPLES:
+            self.exampleActions.append(new(
+                label, lambda k=key: self.loadTrainingData(k), None,
+                "Load the bundled example \u201c%s\u201d" % label))
+
+        self.actionToggleSource = new(
+            "&Data Sources Panel", self._setSourceVisible, "Ctrl+B",
+            "Show or hide the list of open files and their content",
+            None, "Data Sources", checkable=True)
+        self.actionToggleSource.setChecked(True)
+        self.actionShowMca = new(
+            "&MCA Spectra", self._showMcaTab, "Ctrl+1",
+            "Go to the MCA spectra tab")
+        self.actionShowScan = new(
+            "S&cans", self._showScanTab, "Ctrl+2",
+            "Go to the scans tab")
+        self.actionFullScreen = new(
+            "&Full Screen", self._setFullScreen, "F11",
+            "Use the whole screen", checkable=True)
+
+        self.toolActions = []
+        def tool(text, slot, section, shortcut=None, tip=None, iconText=None):
+            action = new(text, slot, shortcut, tip, None, iconText)
+            self.toolActions.append((section, action))
+            return action
+        self.actionIdentifyPeaks = tool(
+            "&Identify Peaks\u2026", self.__peakIdentifier,
+            "Spectrum Analysis", "Ctrl+I",
+            "Find which elements and lines match an energy", "Identify Peaks")
+        self.actionElementsInfo = tool(
+            "&Elements Info\u2026", self.__elementsInfo,
+            "Spectrum Analysis", "Ctrl+E",
+            "Look up emission lines and edges of any element", "Elements Info")
+        tool("Material &Transmission\u2026", self.__attTool,
+             "Spectrum Analysis", None,
+             "Compute X-ray attenuation and transmission of materials")
+        self.actionBatchFitting = tool(
+            "&Batch Fitting\u2026", self.__batchFitting,
+            "Batch Processing", None,
+            "Fit many spectra with the same configuration", "Batch Fitting")
+        tool("Convert MCA to &EDF\u2026", self.__mca2EdfConversion,
+             "Batch Processing", None,
+             "Convert spectra to EDF images")
+        tool("&RGB Correlator\u2026", self.__rgbCorrelator,
+             "Imaging", None, "Compare images as colour channels")
+        if STACK:
+            tool("R&OI Imaging\u2026", self.__roiImaging,
+                 "Imaging", None, "Build element maps from a stack of spectra")
+        if XIA_CORRECT:
+            tool("&XIA Correct\u2026", self.__xiaCorrect,
+                 "Specialized", None, "Correct XIA acquisition files")
+        if XRFMC_FLAG:
+            tool("XMI-MSIM &PyMca\u2026", self._xrfmcPyMca,
+                 "Specialized", None, "Monte Carlo simulation of XRF spectra")
+        if SUMRULES_FLAG:
+            tool("&Sum Rules Tool\u2026", self._sumRules,
+                 "Specialized", None, "Sum rules analysis of XMCD spectra")
+        if TOMOGUI_FLAG:
+            tool("Tomography Reconstruction\u2026", self.__tomoRecons,
+                 "Specialized", None, "Reconstruct tomographic data")
+
+        self.actionQuickStart = new(
+            "&Getting Started", self.showQuickStart, "F1",
+            "A short guide to opening, plotting and fitting data")
+        self.actionShortcuts = new(
+            "&Keyboard Shortcuts\u2026", self.showShortcuts, None,
+            "List the keyboard shortcuts")
+
     def initMenuBar(self):
+        self._createActions()
+        menubar = self.menuBar()
         if self.options["MenuFile"]:
-            #build the actions
-            #fileopen
-            self.actionOpen = qt.QAction(self)
-            self.actionOpen.setText(QString("&Open"))
-            self.actionOpen.setIcon(self.Icons["fileopen"])
-            self.actionOpen.setShortcut(qt.QKeySequence(qt.Qt.CTRL|qt.Qt.Key_O))
-            self.actionOpen.triggered[bool].connect(self.onOpen)
-            #filesaveas
-            self.actionSaveAs = qt.QAction(self)
-            self.actionSaveAs.setText(QString("&Save"))
-            self.actionSaveAs.setIcon(self.Icons["filesave"])
-            self.actionSaveAs.setShortcut(\
-                qt.QKeySequence(qt.Qt.CTRL|qt.Qt.Key_S))
-            self.actionSaveAs.triggered[bool].connect(self.onSaveAs)
-
-            #filesave
-            self.actionSave = qt.QAction(self)
-            self.actionSave.setText(QString("Save &Default Settings"))
-            #self.actionSave.setIcon(self.Icons["filesave"])
-            #self.actionSave.setShortcut(qt.Qt.CTRL|qt.Qt.Key_S)
-            self.actionSave.triggered[bool].connect(self.onSave)
-
-            #filepurge
-            self.actionPurge = qt.QAction(self)
-            self.actionPurge.setText(QString("Purge Default Settings"))
-            self.actionPurge.triggered[bool].connect(self.onPurge)
-
-            #fileprint
-            self.actionPrint = qt.QAction(self)
-            self.actionPrint.setText(QString("&Print"))
-            self.actionPrint.setIcon(self.Icons["fileprint"])
-            self.actionPrint.setShortcut(\
-                qt.QKeySequence(qt.Qt.CTRL|qt.Qt.Key_P))
-            self.actionPrint.triggered[bool].connect(self.onPrint)
-
-            #filequit
-            self.actionQuit = qt.QAction(self)
-            self.actionQuit.setText(QString("&Quit"))
-            #self.actionQuit.setIcon(self.Icons["fileprint"])
-            self.actionQuit.setShortcut(\
-                                       qt.QKeySequence(qt.Qt.CTRL|qt.Qt.Key_Q))
-            qApp = qt.QApplication.instance()
-            self.actionQuit.triggered.connect(qApp.closeAllWindows)
-
-            #self.menubar = qt.QMenuBar(self)
-            self.menuFile= qt.QMenu(self.menuBar())
+            self.menuFile = qt.QMenu(menubar)
+            self.menuFile.setTitle("&File")
             self.menuFile.addAction(self.actionOpen)
+            if sys.platform != "win32":
+                self.menuFile.addAction(self.actionOpenLive)
+            self.menuExamples = self.menuFile.addMenu("Load &Example Data")
+            for action in self.exampleActions:
+                self.menuExamples.addAction(action)
+            self.menuFile.addSeparator()
             self.menuFile.addAction(self.actionSaveAs)
+            self.menuFile.addAction(self.actionPrint)
+            self.menuFile.addSeparator()
+            self.menuFile.addAction(self.actionLoadConfig)
+            self.menuFile.addAction(self.actionSaveConfig)
             self.menuFile.addAction(self.actionSave)
             self.menuFile.addAction(self.actionPurge)
             self.menuFile.addSeparator()
-            self.menuFile.addAction(self.actionPrint)
-            self.menuFile.addSeparator()
             self.menuFile.addAction(self.actionQuit)
-            self.menuBar().addMenu(self.menuFile)
-            self.menuFile.setTitle("&File")
-            self.onInitMenuBar(self.menuBar())
+            self.menuFile.aboutToShow.connect(self._updateSaveAction)
+            menubar.addMenu(self.menuFile)
+            self.onInitMenuBar(menubar)
+
+            self.menuView = qt.QMenu(menubar)
+            self.menuView.setTitle("&View")
+            self.menuView.addAction(self.actionToggleSource)
+            self.menuView.addSeparator()
+            self.menuView.addAction(self.actionShowMca)
+            self.menuView.addAction(self.actionShowScan)
+            self.menuView.addSeparator()
+            self.menuView.addAction(self.actionFullScreen)
+            self.menuView.aboutToShow.connect(self._updateViewActions)
+            menubar.addMenu(self.menuView)
 
         if self.options["MenuTools"]:
-            self.menuTools= qt.QMenu()
-            #self.menuTools.setCheckable(1)
-            self.menuTools.aboutToShow[()].connect(self.menuToolsAboutToShow)
+            self.menuTools= qt.QMenu(menubar)
             self.menuTools.setTitle("&Tools")
-            self.menuBar().addMenu(self.menuTools)
+            section = None
+            for toolSection, action in self.toolActions:
+                if toolSection != section:
+                    section = toolSection
+                    self.menuTools.addSection(section)
+                self.menuTools.addAction(action)
+            menubar.addMenu(self.menuTools)
 
         if self.options["MenuWindow"]:
             self.menuWindow= qt.QMenu()
             #self.menuWindow.setCheckable(1)
             self.menuWindow.aboutToShow[()].connect(self.menuWindowAboutToShow)
             self.menuWindow.setTitle("&Window")
-            self.menuBar().addMenu(self.menuWindow)
+            menubar.addMenu(self.menuWindow)
 
         if self.options["MenuHelp"]:
             self.menuHelp= qt.QMenu(self)
-            self.menuHelp.addAction("&Menu", self.onMenuHelp)
-            self.menuHelp.addAction("&Data Display HOWTOs", self.onDisplayHowto)
-            self.menuHelp.addAction("MCA &HOWTOs",self.onMcaHowto)
+            self.menuHelp.addAction(self.actionQuickStart)
+            self.menuHelp.addAction(self.actionShortcuts)
             self.menuHelp.addSeparator()
-            self.menuHelp.addAction("&About", self.onAbout)
-            self.menuHelp.addAction("Web Documentation", self.onWebDocumentation)
-            self.menuHelp.addAction("Changes", self.onChanges)
+            self.menuHelp.addAction("MCA &HOWTO", self.onMcaHowto)
+            self.menuHelp.addAction("&Data Display HOWTO", self.onDisplayHowto)
+            self.menuHelp.addAction("&Menu Reference", self.onMenuHelp)
+            self.menuHelp.addAction("&Online Documentation",
+                                    self.onWebDocumentation)
+            self.menuHelp.addSeparator()
+            self.menuHelp.addAction("What\u2019s &New", self.onChanges)
+            self.menuHelp.addAction("&About PyMca", self.onAbout)
             self.menuHelp.addAction("About &Qt",self.onAboutQt)
-            self.menuBar().addSeparator()
             self.menuHelp.setTitle("&Help")
-            self.menuBar().addMenu(self.menuHelp)
+            menubar.addMenu(self.menuHelp)
             self.menuBrowser    = None
             self.displayBrowser = None
             self.mcaBrowser     = None
 
+    def initToolBar(self):
+        if self.options["FileToolBar"]:
+            self.fileToolBar = self.addToolBar("File")
+            self.fileToolBar.setObjectName("fileToolBar")
+            self.fileToolBar.setMovable(False)
+            self.fileToolBar.setToolButtonStyle(qt.Qt.ToolButtonTextBesideIcon)
+            self.fileToolBar.addAction(self.actionOpen)
+            self.fileToolBar.addAction(self.actionSaveAs)
+            self.fileToolBar.addAction(self.actionPrint)
+            self.fileToolBar.addSeparator()
+            self.fileToolBar.addAction(self.actionToggleSource)
+            self.fileToolBar.addSeparator()
+            self.fileToolBar.addAction(self.actionIdentifyPeaks)
+            self.fileToolBar.addAction(self.actionElementsInfo)
+            self.fileToolBar.addAction(self.actionBatchFitting)
+        self.onInitToolBar()
+
     def initSourceBrowser(self):
         self.sourceFrame     = qt.QWidget(self.splitter)
         self.splitter.insertWidget(0, self.sourceFrame)
-        self.sourceFrame.setWindowTitle("Source Selector")
+        self.sourceFrame.setWindowTitle("Data Sources")
         self.sourceFrame.setWindowIcon(self.windowIcon())
-        #self.splitter.setResizeMode(self.sourceFrame,qt.QSplitter.KeepSize)
+        self.sourceFrame.setMinimumWidth(390)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
         self.sourceFrameLayout = qt.QVBoxLayout(self.sourceFrame)
         self.sourceFrameLayout.setContentsMargins(0, 0, 0, 0)
         self.sourceFrameLayout.setSpacing(0)
-        #layout.setAutoAdd(1)
 
-        sourceToolbar = qt.QWidget(self.sourceFrame)
-        layout1       = qt.QHBoxLayout(sourceToolbar)
-        #self.line1 = qt.QFrame(sourceToolbar,"line1")
-        self.line1 = Line(sourceToolbar)
-        self.line1.setFrameShape(qt.QFrame.HLine)
-        self.line1.setFrameShadow(qt.QFrame.Sunken)
-        self.line1.setFrameShape(qt.QFrame.HLine)
-        layout1.addWidget(self.line1)
-        #self.closelabel = qt.QLabel(sourceToolbar)
-        self.closelabel = PixmapLabel(sourceToolbar)
-        self.closelabel.setPixmap(qt.QPixmap(IconDict0['close']))
-        layout1.addWidget(self.closelabel)
-        self.closelabel.setSizePolicy(qt.QSizePolicy(qt.QSizePolicy.Fixed, qt.QSizePolicy.Fixed))
-        #self.sourceBrowserTab=qt.QTabWidget(self.sourceFrame)
-
-        self.sourceFrameLayout.addWidget(sourceToolbar)
+        header = PanelHeader(self.sourceFrame)
+        header.setObjectName("pymcaPanelHeader")
+        layout1 = qt.QHBoxLayout(header)
+        layout1.setContentsMargins(8, 3, 3, 3)
+        layout1.setSpacing(2)
+        title = qt.QLabel("Data Sources", header)
+        title.setObjectName("pymcaPanelTitle")
+        layout1.addWidget(title, 1)
+        self.floatButton = self._panelButton(
+            header, "window_new", "Detach into a separate window",
+            "Detach data sources panel")
+        self.closeButton = self._panelButton(
+            header, "close", "Hide the data sources panel (Ctrl+B)",
+            "Hide data sources panel")
+        layout1.addWidget(self.floatButton)
+        layout1.addWidget(self.closeButton)
+        self.sourceHeader = header
+        self.sourceFrameLayout.addWidget(header)
 
         #connections
-        self.line1.sigLineDoubleClickEvent.connect(self.sourceReparent)
-        self.closelabel.sigPixmapLabelMousePressEvent.connect(self.toggleSource)
+        header.sigLineDoubleClickEvent.connect(self.sourceReparent)
+        self.floatButton.clicked.connect(self.sourceReparent)
+        self.closeButton.clicked.connect(self.toggleSource)
 
-        #tips
-        self.line1.setToolTip("DoubleClick toggles floating window mode")
-        self.closelabel.setToolTip("Hides Source Area")
+    def _panelButton(self, parent, iconName, tip, accessibleName):
+        button = qt.QToolButton(parent)
+        button.setObjectName("pymcaPanelButton")
+        button.setIcon(self.Icons[iconName])
+        button.setToolTip(tip)
+        button.setAccessibleName(accessibleName)
+        button.setAutoRaise(True)
+        return button
 
     def sourceReparent(self,ddict = None):
         if self.sourceFrame.parent() is not None:
@@ -1083,35 +1425,6 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             self.sourceWidget._addSelectionSlot([ddict])
         """
 
-    def menuToolsAboutToShow(self):
-        _logger.debug("menu ToolsAboutToShow")
-        self.menuTools.clear()
-        if self.sourceFrame.isHidden():
-            self.menuTools.addAction("Show Source",self.toggleSource)
-        else:
-            self.menuTools.addAction("Hide Source",self.toggleSource)
-        self.menuTools.addAction("Elements   Info",self.__elementsInfo)
-        self.menuTools.addAction("Material Transmission",self.__attTool)
-        self.menuTools.addAction("Identify  Peaks",self.__peakIdentifier)
-        self.menuTools.addAction("Batch   Fitting",self.__batchFitting)
-        self.menuTools.addAction("Convert Mca to Edf",self.__mca2EdfConversion)
-        #self.menuTools.addAction("Fit to Specfile",self.__fit2SpecConversion)
-        self.menuTools.addAction("RGB Correlator",self.__rgbCorrelator)
-        if STACK:
-            self.menuTools.addAction("ROI Imaging",self.__roiImaging)
-        if XIA_CORRECT:
-            self.menuTools.addAction("XIA Correct",
-                                     self.__xiaCorrect)
-        if XRFMC_FLAG:
-            self.menuTools.addAction("XMI-MSIM PyMca",
-                                     self._xrfmcPyMca)
-        if SUMRULES_FLAG:
-            self.menuTools.addAction("Sum Rules Tool", self._sumRules)
-        _logger.debug("Fit to Specfile missing")
-        if TOMOGUI_FLAG:
-            self.menuTools.addAction("Tomography reconstruction",
-                                     self.__tomoRecons)
-
     def fontdialog(self):
         fontd = qt.QFontDialog.getFont(self)
         if fontd[1]:
@@ -1119,7 +1432,7 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             qApp.setFont(fontd[0],1)
 
 
-    def toggleSource(self,**kw):
+    def toggleSource(self, *args, **kw):
         _logger.debug("toggleSource called")
         if self.sourceFrame.isHidden():
             self.sourceFrame.show()
@@ -1331,7 +1644,29 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         self._sumRulesTool.raise_()
 
     def onOpen(self):
-        self.openMenu.exec(self.cursor().pos())
+        self.sourceWidget.sourceSelector._openFileSlot()
+
+    def onOpenLive(self):
+        self.sourceWidget.sourceSelector.openBlissOrSpec()
+
+    def openDataFile(self, filename):
+        """Open a file as a data source, reporting failures in a dialog."""
+        try:
+            self.sourceWidget.sourceSelector.openSource(filename)
+        except Exception:
+            msg = qt.QMessageBox(self)
+            msg.setIcon(qt.QMessageBox.Warning)
+            msg.setWindowTitle("Can\u2019t Open File")
+            msg.setText("PyMca couldn\u2019t open \u201c%s\u201d." %
+                        os.path.basename(filename))
+            msg.setInformativeText(
+                "%s\n\nCheck that the file exists, that you can read it and "
+                "that it is a supported format (%s)." %
+                (sys.exc_info()[1], PyMcaWelcome.SUPPORTED_FORMATS))
+            msg.setDetailedText(traceback.format_exc())
+            msg.exec()
+            return False
+        return True
 
     def onSave(self):
         filename = PyMca5.getDefaultSettingsFile()
@@ -1346,6 +1681,7 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         if msg.exec() != qt.QMessageBox.Yes:
             return
         self._saveAs(filename)
+        self.statusBar().showMessage("Default settings saved to %s" % filename, 8000)
 
     def onPurge(self):
         filename = PyMca5.getDefaultSettingsFile()
@@ -1375,21 +1711,36 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             msg.setText("Error removing default settings: %s" % e)
             msg.exec()
 
-    def onSaveAs(self):
+    def _saveTarget(self):
+        """Return ``(menu text, callback)`` for the current tab, or None."""
         index = self.mainTabWidget.currentIndex()
         text  = str(self.mainTabWidget.tabText(index))
-        self.saveMenu = qt.QMenu()
-        self.saveMenu.addAction("PyMca Configuration", self._onSaveAs)
         if text.upper() == 'MCA':
-            self.saveMenu.addAction("Active Mca",
-                             self.mcaWindow._saveIconSignal)
+            return "Save Active &Spectrum\u2026", self.mcaWindow._saveIconSignal
         elif text.upper() == 'SCAN':
-            self.saveMenu.addAction("Active Scan",
-                             self.scanWindow._saveIconSignal)
+            return "Save Active &Scan\u2026", self.scanWindow._saveIconSignal
         elif text in self.imageWindowDict.keys():
-            self.saveMenu.addAction("Active Image",
-                  self.imageWindowDict[text].graphWidget._saveIconSignal)
-        self.saveMenu.exec(self.cursor().pos())
+            return ("Save Active &Image\u2026",
+                    self.imageWindowDict[text].graphWidget._saveIconSignal)
+        return None
+
+    def _updateSaveAction(self, *args):
+        target = self._saveTarget()
+        if target is None:
+            self.actionSaveAs.setText("&Save\u2026")
+            self.actionSaveAs.setEnabled(False)
+            self.actionSaveAs.setStatusTip("There is nothing to save in this tab")
+        else:
+            self.actionSaveAs.setText(target[0])
+            self.actionSaveAs.setEnabled(True)
+            self.actionSaveAs.setStatusTip("Save the data shown in the current tab")
+
+    def onSaveAs(self):
+        target = self._saveTarget()
+        if target is None:
+            self.statusBar().showMessage("There is nothing to save in this tab.", 5000)
+            return
+        target[1]()
 
     def _onSaveAs(self):
         cwd = os.getcwd()
@@ -1437,50 +1788,49 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         except Exception:
             msg = qt.QMessageBox(self)
             msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Error Saving Configuration: %s" % (sys.exc_info()[1]))
+            msg.setWindowTitle("Save Configuration")
+            msg.setText("PyMca couldn\u2019t save the configuration.")
+            msg.setInformativeText("%s\n\nTry a different folder or file name." %
+                                   (sys.exc_info()[1],))
             msg.exec()
             return
+        self.statusBar().showMessage("Configuration saved to %s" % filename, 8000)
 
     def _saveAs(self, filename=None):
         if filename is None:
             filename = PyMca5.getDefaultSettingsFile()
         self.saveConfig(self.getConfig(), filename)
 
-    def loadTrainingData(self):
-        if self.trainingDataMenu is None:
-            self.trainingDataMenu = qt.QMenu()
-            self.trainingSources = {"XRF Analysis": os.path.join(PyMcaDataDir.PYMCA_DATA_DIR, 'XRFSpectrum.mca'),
-                        "Tertiary Excitation": os.path.join(PyMcaDataDir.PYMCA_DATA_DIR, 'Steel.spe')}
-            self.trainingActions = []
-            for key in ["XRF Analysis", "Tertiary Excitation"]:
-                action = qt.QAction(key, None)
-                self.trainingActions.append(action)
-                self.trainingDataMenu.addAction(action)
-        try:
-            source = None
+    def loadTrainingData(self, key=None):
+        """Open one of the bundled examples (``key`` names it)."""
+        self.trainingSources = {
+            "XRF Analysis": os.path.join(PyMcaDataDir.PYMCA_DATA_DIR, 'XRFSpectrum.mca'),
+            "Tertiary Excitation": os.path.join(PyMcaDataDir.PYMCA_DATA_DIR, 'Steel.spe')}
+        if key is None:
+            # legacy behavior: ask with a menu at the cursor position
+            if self.trainingDataMenu is None:
+                self.trainingDataMenu = qt.QMenu()
+                self.trainingActions = []
+                for name in ["XRF Analysis", "Tertiary Excitation"]:
+                    action = qt.QAction(name, None)
+                    self.trainingActions.append(action)
+                    self.trainingDataMenu.addAction(action)
             selectedAction = self.trainingDataMenu.exec(qt.QCursor.pos())
-            if selectedAction is not None:
-                key = qt.safe_str(selectedAction.text())
-                source = self.trainingSources[key]
-                self.sourceWidget.sourceSelector.openSource(source)
-                # only in case of the steel sample we set the input dir to simplify accessing the supplied cfg file
-                if key in ["Tertiary Excitation"]:
-                    # we do not change the input dir currently used by the source selector
-                    #self.sourceWidget.sourceSelector.lastInputDir = os.path.dirname(source)
-                    # but we change the input dir to allow easy loading of the config file from the
-                    # fit configuration window
-                    PyMcaDirs.inputDir = os.path.dirname(source)
-        except Exception:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setWindowTitle("Error opening data source")
-            if source:
-                msg.setText("Cannot open data source %s" % source)
-            else:
-                msg.setText("Cannot open data source")
-            msg.setInformativeText(str(sys.exc_info()[1]))
-            msg.setDetailedText(traceback.format_exc())
-            msg.exec()
+            if selectedAction is None:
+                return
+            key = qt.safe_str(selectedAction.text())
+        source = self.trainingSources[key]
+        if not self.openDataFile(source):
+            return
+        # only in case of the steel sample we set the input dir to simplify accessing the supplied cfg file
+        if key in ["Tertiary Excitation"]:
+            # we do not change the input dir currently used by the source selector
+            # but we change the input dir to allow easy loading of the config file from the
+            # fit configuration window
+            PyMcaDirs.inputDir = os.path.dirname(source)
+            self.statusBar().showMessage(
+                "Opened Steel.spe. Its fit configuration, Steel.cfg, is in the "
+                "same folder: load it from the Advanced Fit window.", 15000)
 
     def openSource(self,index=0):
         _logger.debug("index = %d ", index)
@@ -1505,6 +1855,7 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
             self.configDir  = os.path.dirname(filename)
             currentConfigDict.read(filename)
             self.setConfig(currentConfigDict)
+            self.statusBar().showMessage("Configuration loaded from %s" % filename, 8000)
             return
         else:
             index -= 1
@@ -1565,9 +1916,11 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         self.mcaBrowser.raise_()
 
     def onAbout(self):
-        qt.QMessageBox.about(self, "PyMca",
-                "PyMca Application\nVersion: "+__version__)
-        #self.onDebug()
+        try:
+            settingsFile = PyMca5.getDefaultSettingsFile()
+        except Exception:
+            settingsFile = None
+        PyMcaWelcome.AboutDialog(self, settingsFile=settingsFile).exec()
 
     def onWebDocumentation(self):
         import webbrowser
@@ -1681,6 +2034,30 @@ class PixmapLabel(qt.QLabel):
         ddict['data'] = event
         self.sigPixmapLabelMousePressEvent.emit(ddict)
 
+class PanelHeader(Line):
+    """Title bar of a dockable panel, styled from the current palette."""
+    def __init__(self, parent=None):
+        Line.__init__(self, parent)
+        self.setToolTip("Double-click to detach or re-attach the panel")
+        self._styling = False
+        self._applyStyle()
+
+    def _applyStyle(self):
+        if self._styling:
+            return
+        self._styling = True
+        try:
+            sheet = PyMcaTheme.panelHeaderStyleSheet(qt.QApplication.palette())
+            if self.styleSheet() != sheet:
+                self.setStyleSheet(sheet)
+        finally:
+            self._styling = False
+
+    def changeEvent(self, event):
+        if event.type() == qt.QEvent.PaletteChange:
+            self._applyStyle()
+        Line.changeEvent(self, event)
+
 
 def run_tests():
     """Run PyMca unit tests."""
@@ -1787,16 +2164,7 @@ def main(args):
 
     # Attempt to open files
     for source in args.files:
-        try:
-            main_widget.sourceWidget.sourceSelector.openSource(source)
-        except Exception:
-            msg = qt.QMessageBox(main_widget)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setWindowTitle("Error opening data source")
-            msg.setText(f"Cannot open data source {source}")
-            msg.setInformativeText(str(sys.exc_info()[1]))
-            msg.setDetailedText(traceback.format_exc())
-            msg.exec()
+        main_widget.openDataFile(source)
 
     # If running in test mode, quit immediately
     if args.cli_test:

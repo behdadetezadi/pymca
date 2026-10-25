@@ -33,6 +33,7 @@ import numpy
 import logging
 
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui.io import SelectionHelp
 from PyMca5.PyMcaGui.io import PyMcaFileDialogs
 from PyMca5.PyMcaGui.plotting import PlotWidget
 
@@ -667,11 +668,13 @@ class QEdfFileWidget(qt.QWidget):
 
         self.addButton = qt.QPushButton(buttonBox)
         self.addButton.setText("ADD")
+        SelectionHelp.setTip(self.addButton, "ADD")
         self.removeButton = qt.QPushButton(buttonBox)
         self.removeButton.setText("REMOVE")
+        SelectionHelp.setTip(self.removeButton, "REMOVE")
         self.replaceButton = qt.QPushButton(buttonBox)
         self.replaceButton.setText("REPLACE")
-
+        SelectionHelp.setTip(self.replaceButton, "REPLACE")
         self.buttonBoxLayout.addWidget(self.add2DButton, 0, 0)
         self.buttonBoxLayout.addWidget(self.remove2DButton, 0, 1)
         self.buttonBoxLayout.addWidget(self.replace2DButton, 0, 2)
@@ -697,11 +700,13 @@ class QEdfFileWidget(qt.QWidget):
 
         self.addButton = qt.QPushButton(buttonBox)
         self.addButton.setText("ADD")
+        SelectionHelp.setTip(self.addButton, "ADD")
         self.removeButton = qt.QPushButton(buttonBox)
         self.removeButton.setText("REMOVE")
+        SelectionHelp.setTip(self.removeButton, "REMOVE")
         self.replaceButton = qt.QPushButton(buttonBox)
         self.replaceButton.setText("REPLACE")
-
+        SelectionHelp.setTip(self.replaceButton, "REPLACE")
         self.buttonBoxLayout.addWidget(self.addButton)
         self.buttonBoxLayout.addWidget(self.removeButton)
         self.buttonBoxLayout.addWidget(self.replaceButton)

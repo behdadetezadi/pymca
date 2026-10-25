@@ -31,6 +31,7 @@ import sys
 import os
 import logging
 from PyMca5.PyMcaGui import PyMcaQt as qt
+from PyMca5.PyMcaGui.io import SelectionHelp
 from PyMca5.PyMcaGui.io import QSelectorWidget
 from PyMca5.PyMcaGui.io import SpecFileDataInfo
 from PyMca5.PyMcaGui.io import SpecFileCntTable
@@ -89,11 +90,13 @@ class QSpecFileWidget(QSelectorWidget.QSelectorWidget):
         autoBoxLayout.setSpacing(0)
         self.autoOffBox = qt.QCheckBox(autoBox)
         self.autoOffBox.setText("Auto OFF")
+        SelectionHelp.setTip(self.autoOffBox, "Auto OFF")
         self.autoAddBox = qt.QCheckBox(autoBox)
         self.autoAddBox.setText("Auto ADD")
+        SelectionHelp.setTip(self.autoAddBox, "Auto ADD")
         self.autoReplaceBox = qt.QCheckBox(autoBox)
         self.autoReplaceBox.setText("Auto REPLACE")
-
+        SelectionHelp.setTip(self.autoReplaceBox, "Auto REPLACE")
         row = 0
         autoBoxLayout.addWidget(self.autoOffBox, row, 0)
         autoBoxLayout.addWidget(self.autoAddBox, row, 1)

@@ -143,14 +143,30 @@ class McaWindow(ScanWindow):
         self.simplefit.sigMcaSimpleFitSignal.connect(self.__anasignal)
         self.advancedfit.sigMcaAdvancedFitSignal.connect(self.__anasignal)
 
+    def _showNoActiveCurve(self, title="MCA"):
+        msg = qt.QMessageBox(self)
+        msg.setIcon(qt.QMessageBox.Information)
+        msg.setWindowTitle(title)
+        msg.setText("No spectrum is selected.")
+        msg.setInformativeText("Click a curve in the plot, or load data from "
+                               "the Data Sources panel, then try again.")
+        msg.exec()
+
+    def _showCannotFit(self, title):
+        msg = qt.QMessageBox(self)
+        msg.setIcon(qt.QMessageBox.Information)
+        msg.setWindowTitle(title)
+        msg.setText("This curve cannot be fitted.")
+        msg.setInformativeText("It was not loaded from a data source, for "
+                               "example because it is the result of a "
+                               "previous fit. Select a measured spectrum "
+                               "and try again.")
+        msg.exec()
+
     def mcaSimpleFitSignal(self):
         legend = self.getActiveCurve(just_legend=True)
         if legend is None:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Please Select an active curve")
-            msg.setWindowTitle('MCA Window Simple Fit')
-            msg.exec()
+            self._showNoActiveCurve('Simple Fit')
             return
         x, y, info = self.getDataAndInfoFromLegend(legend)
         self.advancedfit.hide()
@@ -191,11 +207,7 @@ class McaWindow(ScanWindow):
             if self.specfit.fitconfig['McaMode']:
                 self.simplefit.fit()
         else:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Error. Trying to fit fitted data?")
-            msg.setWindowTitle('MCA Window Simple Fit')
-            msg.exec()
+            self._showCannotFit('Simple Fit')
 
     def getActiveCurve(self, just_legend=False):
         _logger.debug("Local MCA window getActiveCurve called!!!!")
@@ -293,11 +305,7 @@ class McaWindow(ScanWindow):
     def mcaAdvancedFitSignal(self):
         legend = self.getActiveCurve(just_legend=True)
         if legend in [None, []]:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Please Select an active curve")
-            msg.setWindowTitle('MCA Window')
-            msg.exec()
+            self._showNoActiveCurve('Advanced Fit')
             return
 
         x, y, info = self.getDataAndInfoFromLegend(legend)
@@ -335,10 +343,7 @@ class McaWindow(ScanWindow):
                                      time=info.get('McaLiveTime', None))
             self.advancedfit.fit()
         else:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Error. Trying to fit fitted data?")
-            msg.exec()
+            self._showCannotFit('Advanced Fit')
         return
 
     def __anasignal(self,dict):
@@ -351,10 +356,7 @@ class McaWindow(ScanWindow):
                 #legend,x,y = self.graph.getactivecurve()
                 legend = self.getActiveCurve(just_legend=1)
                 if legend is None:
-                    msg = qt.QMessageBox(self)
-                    msg.setIcon(qt.QMessageBox.Critical)
-                    msg.setText("Please Select an active curve")
-                    msg.exec()
+                    self._showNoActiveCurve('Calibration')
                     return
                 else:
                     x, y, info = self.getDataAndInfoFromLegend(legend)
@@ -410,10 +412,7 @@ class McaWindow(ScanWindow):
                 #legend,x,y = self.graph.getactivecurve()
                 legend = self.getActiveCurve(just_legend=1)
                 if legend is None:
-                    msg = qt.QMessageBox(self)
-                    msg.setIcon(qt.QMessageBox.Critical)
-                    msg.setText("Please Select an active curve")
-                    msg.exec()
+                    self._showNoActiveCurve('Calibration')
                     return
                 else:
                     x, y, info = self.getDataAndInfoFromLegend(legend)
@@ -500,7 +499,7 @@ class McaWindow(ScanWindow):
                 itemtext = dict['box'][1]
                 filename = dict['line_edit']
                 if not os.path.exists(filename):
-                    text = "Error. Calibration file %s not found " % filename
+                    text = "Couldn\u2019t find the calibration file.\n%s" % filename
                     msg = qt.QMessageBox(self)
                     msg.setIcon(qt.QMessageBox.Critical)
                     msg.setText(text)
@@ -510,7 +509,8 @@ class McaWindow(ScanWindow):
                 try:
                     cald.read(filename)
                 except Exception:
-                    text = "Error. Cannot read calibration file %s" % filename
+                    text = ("Couldn\u2019t read the calibration file.\n%s\n\n"
+                            "Check that it is a PyMca .calib file." % filename)
                     msg = qt.QMessageBox(self)
                     msg.setIcon(qt.QMessageBox.Critical)
                     msg.setText(text)
@@ -529,7 +529,7 @@ class McaWindow(ScanWindow):
                     self.calibration = itemtext * 1
                     self.controlWidget._calboxactivated(itemtext)
                 except Exception:
-                    text = "Error. Problem updating combobox"
+                    text = "The calibration was loaded but could not be applied.\nChoose it from the Calibration list."
                     msg = qt.QMessageBox(self)
                     msg.setIcon(qt.QMessageBox.Critical)
                     msg.setText(text)
@@ -542,7 +542,8 @@ class McaWindow(ScanWindow):
                     try:
                         os.remove(filename)
                     except Exception:
-                        text = "Error. Problem deleting existing file %s" % filename
+                        text = ("Couldn\u2019t replace the existing file.\n%s\n\n"
+                                "Check that you can write to it and that no other program is using it." % filename)
                         msg = qt.QMessageBox(self)
                         msg.setIcon(qt.QMessageBox.Critical)
                         msg.setText(text)
@@ -1201,9 +1202,9 @@ class McaWindow(ScanWindow):
         if legend is None:
             legend = self.getActiveCurve(just_legend=True)
         if legend is None:
-            self.controlWidget.calinfo.AText.setText("?????")
-            self.controlWidget.calinfo.BText.setText("?????")
-            self.controlWidget.calinfo.CText.setText("?????")
+            self.controlWidget.calinfo.AText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
+            self.controlWidget.calinfo.BText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
+            self.controlWidget.calinfo.CText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
             return
         if legend in self.dataObjectsDict.keys():
             x0 = self.dataObjectsDict[legend].x[0]
@@ -1239,9 +1240,9 @@ class McaWindow(ScanWindow):
                                                 'B':calib[1],
                                                 'C':calib[2]})
         except KeyError:
-            self.controlWidget.calinfo.AText.setText("?????")
-            self.controlWidget.calinfo.BText.setText("?????")
-            self.controlWidget.calinfo.CText.setText("?????")
+            self.controlWidget.calinfo.AText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
+            self.controlWidget.calinfo.BText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
+            self.controlWidget.calinfo.CText.setText(McaCalibrationControlGUI.NO_CALIBRATION_TEXT)
         xlabel = self.getGraphXLabel()
         ylabel = self.getGraphYLabel()
         super(McaWindow, self).setActiveCurve(legend, replot=False)
@@ -1287,11 +1288,7 @@ class McaWindow(ScanWindow):
     def _saveIconSignal(self):
         legend = self.getActiveCurve(just_legend=True)
         if legend is None:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Critical)
-            msg.setText("Please Select an active curve")
-            msg.setWindowTitle('MCA window')
-            msg.exec()
+            self._showNoActiveCurve('Save Spectrum')
             return
         #get outputfile
         self.outputDir = PyMcaDirs.outputDir
