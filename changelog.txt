@@ -27,6 +27,16 @@ VERSION 5.9.7
 
 - GUI. Support dark mode.
 
+- Fit. Correct the uncertainties of the parameters fitted between limits (QUOTED). They could be wrong by a large factor, as those of the parameters following one that reached its limit.
+
+- Fit. Do not finish a fit in its first iteration, that uses only half of the points and gives larger uncertainties.
+
+- Fast XRF fit. Two to three times faster when using individual weights, with the same results.
+
+- Linear least squares. Limit for the singular values relative to the largest one, the solution for (almost) identical columns depended on the units. Correct the covariance matrices of weighted fits without SVD.
+
+- Peak search. No limit of 150 peaks. No crash when the region is outside the data.
+
 - CLI. Common command line interface for all applications, with --help.
 
 - GUI. Add the possibility to remove the default settings (File menu | pymca --clean_ini).

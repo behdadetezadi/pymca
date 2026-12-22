@@ -70,6 +70,56 @@ class testGefit(unittest.TestCase):
         for i in range(len(originalParameters)):
             self.assertTrue(abs(fittedpar[i] - originalParameters[i]) < 0.01)
 
+    def _fitGaussian(self, start, constrains=None, deltachi=0.001):
+        x = numpy.arange(500.)
+        y = self.gaussianPlusLinearBackground([50., 0.1, 1000., 200., 30.], x)
+        return self.gefit.LeastSquaresFit(self.gaussianPlusLinearBackground,
+                                          start,
+                                          xdata=x,
+                                          ydata=y,
+                                          sigmadata=numpy.sqrt(y),
+                                          constrains=constrains,
+                                          weightflag=1,
+                                          deltachi=deltachi,
+                                          fulloutput=1)
+
+    def testUncertaintiesOfLimitedParameters(self):
+        """Limits that play no role must not change the uncertainties"""
+        start = [45., 0.12, 900., 198., 32.]
+        free = self._fitGaussian(start)
+        limits = [["FREE", "FREE", "FREE", "QUOTED", "QUOTED"],
+                  [0, 0, 0, 150., 5.],
+                  [0, 0, 0, 260., 80.]]
+        limited = self._fitGaussian(start, constrains=limits)
+        for i in range(5):
+            self.assertAlmostEqual(limited[0][i] / free[0][i], 1.0, 3)
+            self.assertAlmostEqual(limited[2][i] / free[2][i], 1.0, 2)
+
+    def testUncertaintiesWithAParameterAtItsLimit(self):
+        """Each parameter gets its own uncertainty"""
+        sigma0 = numpy.array([1., 2., 3.])
+        constrains = [[self.gefit.CFREE, self.gefit.CQUOTED, self.gefit.CFREE],
+                      [0, 10., 0],
+                      [0, 20., 0]]
+        for value in (10., 15., 20.):
+            sigma = self.gefit.getsigmaparameters(
+                numpy.array([5., value, 7.]), sigma0, constrains)
+            self.assertEqual(sigma[0], 1.)
+            self.assertEqual(sigma[2], 3.)
+        # the middle of the interval: d(parameter)/du is half of its width
+        sigma = self.gefit.getsigmaparameters(
+            numpy.array([5., 15., 7.]), sigma0, constrains)
+        self.assertAlmostEqual(sigma[1], 10.)
+
+    def testFitDoesNotFinishWithHalfOfTheData(self):
+        """A good starting point must not give larger uncertainties"""
+        expected = self._fitGaussian([45., 0.12, 900., 198., 32.])
+        # the starting parameters are the solution
+        result = self._fitGaussian([50., 0.1, 1000., 200., 30.], deltachi=0.01)
+        self.assertGreater(result[3], 1)
+        for i in range(5):
+            self.assertAlmostEqual(result[2][i] / expected[2][i], 1.0, 2)
+
 def getSuite(auto=True):
     testSuite = unittest.TestSuite()
     if auto:
@@ -79,6 +129,9 @@ def getSuite(auto=True):
         # use a predefined order
         testSuite.addTest(testGefit("testGefitImport"))
         testSuite.addTest(testGefit("testGefitLeastSquares"))
+        testSuite.addTest(testGefit("testUncertaintiesOfLimitedParameters"))
+        testSuite.addTest(testGefit("testUncertaintiesWithAParameterAtItsLimit"))
+        testSuite.addTest(testGefit("testFitDoesNotFinishWithHalfOfTheData"))
     return testSuite
 
 def test(auto=False):

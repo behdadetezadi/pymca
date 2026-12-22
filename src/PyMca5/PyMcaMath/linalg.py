@@ -142,6 +142,49 @@ def linregress(x, y, sigmay=None, full_output=False):
 
 # Linear Least Squares
 
+def _singularValueCutoff(s, m, n, rcond=None):
+    """Singular values not above the returned one are to be taken as zero.
+
+    The limit is relative to the largest singular value (as numpy does),
+    otherwise the solution would depend on the units of the model matrix.
+    """
+    if rcond is None:
+        rcond = max(m, n) * numpy.finfo(numpy.float64).eps
+    elif rcond == -1:
+        rcond = n * numpy.finfo(numpy.float64).eps
+    # the discarded values of a previously used decomposition are infinite
+    return rcond * numpy.max(s[numpy.isfinite(s)], initial=0.0)
+
+
+def _solveNormalEquations(a, b, w, maximumSize=100000000):
+    """Solve `a x = b` for all the columns of b, each with its own weights.
+
+    It gives the solution of inverting `(a/w).T (a/w)` for each column, but the
+    matrices of all the columns are obtained with a single matrix product.
+
+    :return: parameters (n, K) and covariances (K, n, n). None if it is not worth
+        it, if it needs more than `maximumSize` bytes, or if any of the matrices
+        is singular. The columns are then to be solved one by one.
+    """
+    m, n = a.shape
+    k = b.shape[1]
+    row, column = numpy.triu_indices(n)
+    if k < 4 or row.size * max(m, k) * 8 > maximumSize:
+        return None
+    weight = 1.0 / (w * w)
+    products = numpy.dot((a[:, row] * a[:, column]).T, weight).T
+    alpha = numpy.empty((k, n, n), numpy.float64)
+    alpha[:, row, column] = products
+    alpha[:, column, row] = products
+    beta = numpy.dot(a.T, weight * b).T
+    try:
+        covariance = numpy.linalg.inv(alpha)
+    except numpy.linalg.LinAlgError:
+        return None
+    parameters = numpy.matmul(covariance, beta[:, :, numpy.newaxis])[:, :, 0].T
+    return parameters, covariance
+
+
 def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
           uncertainties=True, covariances=False, digested_output=False, svd=True,
           last_svd=None):
@@ -283,13 +326,7 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
         else:
             U, s, V = numpy.linalg.svd(a, full_matrices=False)
 
-        if rcond is None:
-            s_cutoff = max(m, n) * numpy.finfo(numpy.float64).eps
-        elif rcond == -1:
-            s_cutoff = n * numpy.finfo(numpy.float64).eps            
-        else:
-            s_cutoff = rcond * s[0]
-        s[s < s_cutoff] = numpy.inf
+        s[s <= _singularValueCutoff(s, m, n, rcond)] = numpy.inf
 
         # and get the parameters
         s = numpy.ravel(s)
@@ -343,11 +380,7 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
         else:
             U, s, V = numpy.linalg.svd(A, full_matrices=False)
 
-        if rcond is None:
-            s_cutoff = n * numpy.finfo(numpy.float64).eps
-        else:
-            s_cutoff = rcond * s[0]
-        s[s < s_cutoff] = numpy.inf
+        s[s <= _singularValueCutoff(s, m, n, rcond)] = numpy.inf
 
         # and get the parameters
         s = numpy.ravel(s)
@@ -371,11 +404,7 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
                 tmpData = b[:, i:i+1] / tmpWeight
                 A = a / tmpWeight
                 U, s, V = numpy.linalg.svd(A, full_matrices=False)
-                if rcond is None:
-                    s_cutoff = n * numpy.finfo(numpy.float64).eps
-                else:
-                    s_cutoff = rcond * s[0]
-                s[s < s_cutoff] = numpy.inf
+                s[s <= _singularValueCutoff(s, m, n, rcond)] = numpy.inf
                 s = numpy.ravel(s)
                 dummy = numpy.dot(V.T, numpy.eye(n)*(1./s))
                 parameters[:, i:i+1] = numpy.dot(dummy, numpy.dot(U.T, tmpData))
@@ -390,7 +419,19 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
             # I do not seem to gain anything by re-using the storage
             #alpha = numpy.empty((n, n), numpy.float64)
             #beta = numpy.empty((n, 1), numpy.float64)
-            for i in range(b_shape[1]):
+            solution = _solveNormalEquations(a, b, w)
+            if solution is not None:
+                # all the spectra were solved at once
+                parameters, _covariances = solution
+                if uncertainties:
+                    sigmapar = numpy.sqrt(numpy.diagonal(_covariances,
+                                                         axis1=1, axis2=2)).T
+                if covariances:
+                    covarianceMatrix = _covariances
+                remaining = []
+            else:
+                remaining = range(b_shape[1])
+            for i in remaining:
                 tmpWeight = w[:, i:i+1]
                 A = a / tmpWeight
                 tmpData =  b[:, i:i+1] / tmpWeight
@@ -408,7 +449,7 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
                 if uncertainties:
                     sigmapar[:, i] = numpy.sqrt(numpy.diag(_covariance))
                 if covariances:
-                    covarianceMatrix[i] = covariances
+                    covarianceMatrix[i] = _covariance
     if len(original) == 1:
         parameters = numpy.ravel(parameters)
     if covariances:
@@ -427,7 +468,7 @@ def lstsq(a, b, rcond=None, sigma_b=None, weight=False,
         ddict['parameters'] = result[0]
         if len(result) > 1:
             ddict['uncertainties'] = result[1]
-        elif covariances:
+        if covariances:
             ddict['covariances'] = result[2]
         if svd or fastest:
             ddict['svd'] = (U, s, V)

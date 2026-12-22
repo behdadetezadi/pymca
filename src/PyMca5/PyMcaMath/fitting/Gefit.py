@@ -375,7 +375,8 @@ def RestreinedLeastSquaresFit(model0,parameters0,data0,maxiter,
     index = numpy.arange(0,nr0,2)
     while (iiter > 0):
         niter = niter + 1
-        if (niter < 2) and (n_param*3 < nr0):
+        halfData = (niter < 2) and (n_param*3 < nr0)
+        if halfData:
                 x=numpy.take(selfx,index)
                 y=numpy.take(selfy,index)
                 weight=numpy.take(selfweight,index)
@@ -435,7 +436,8 @@ def RestreinedLeastSquaresFit(model0,parameters0,data0,maxiter,
                 flag = 1
                 fittedpar = newpar.copy()
                 lastdeltachi = (chisq0-chisq)/(chisq0+(chisq0==0))
-                if (lastdeltachi) < deltachi:
+                # the fit cannot finish having used only half of the data
+                if (lastdeltachi < deltachi) and not halfData:
                     iiter = 0
                 chisq0 = chisq
                 flambda = flambda / 10.0
@@ -610,10 +612,13 @@ def getsigmaparameters(parameters,sigma0,constrains):
         elif constrains[0][i] == CQUOTED:
             pmax = max(constrains [1] [i], constrains [2] [i])
             pmin = min(constrains [1] [i], constrains [2] [i])
-            # A = 0.5 * (pmax + pmin)
+            A = 0.5 * (pmax + pmin)
             B = 0.5 * (pmax - pmin)
-            if (B > 0) & (parameters [i] < pmax) & (parameters [i] > pmin):
-                sigma_par [i] = abs(B * numpy.cos(parameters[i]) * sigma0[n_free])
+            # same condition as in ChisqAlphaBeta, otherwise the parameters
+            # that follow would take the uncertainty of another one
+            if (B > 0) & (parameters [i] <= pmax) & (parameters [i] >= pmin):
+                # parameter = A + B * sin(u) and sigma0 is the uncertainty of u
+                sigma_par [i] = abs(B * numpy.cos(numpy.arcsin((parameters[i] - A)/B)) * sigma0[n_free])
                 n_free += 1
             else:
                 sigma_par [i] = parameters[i]
