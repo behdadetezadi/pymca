@@ -35,6 +35,7 @@ import os
 import sys
 import unittest
 
+import matplotlib
 import numpy
 
 import PyMca5.PyMcaGui.PyMcaQt as qt
@@ -95,6 +96,11 @@ class TestPlotStyle(unittest.TestCase):
         # everything fits on one row
         self.assertEqual(shape(["c%d" % i for i in range(7)], 800, 1, characters, extra),
                          (7, 7))
+        # also when more rows are allowed: the height is for the plot
+        self.assertEqual(shape(["c%d" % i for i in range(7)], 800, 3, characters, extra),
+                         (7, 7))
+        self.assertEqual(shape(["c%d" % i for i in range(7)], 400, 3, characters, extra),
+                         (4, 7))
         # a long name only makes its own column wide
         names = ["a long long long curve name"] + ["c%d" % i for i in range(5)]
         columns, shown = shape(names, 800, 1, characters, extra)
@@ -105,8 +111,9 @@ class TestPlotStyle(unittest.TestCase):
         self.assertLess(shown, len(names))
         self.assertLessEqual(shown, columns * 3)
         self.assertGreaterEqual(columns, 1)
-        # few names are never spread over many columns
-        self.assertEqual(shape(["one", "two"], 600, 3, characters, extra), (1, 2))
+        # side by side when they fit, one above the other when they do not
+        self.assertEqual(shape(["one", "two"], 600, 3, characters, extra), (2, 2))
+        self.assertEqual(shape(["one", "two"], 100, 3, characters, extra), (1, 2))
 
     def testStylesCompareByColours(self):
         self.assertEqual(_plotstyle.PlotStyle("#ffffff", "#000000"), _plotstyle.LIGHT)
@@ -131,6 +138,10 @@ class _BackendCase(TestCaseQt):
         super().setUp()
         from PyMca5.PyMcaGraph.backends import MatplotlibBackend
         self.module = MatplotlibBackend
+        # sizes are checked: do not depend on the matplotlibrc of the machine
+        context = matplotlib.rc_context({"figure.dpi": 100.})
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
         self.module.setPlotTheme("auto")
         self.originalPalette = qt.QApplication.palette()
         self.backends = []
@@ -219,6 +230,15 @@ class TestPlotTheme(_BackendCase):
             self.assertGreaterEqual(
                 _plotstyle.contrast(line.get_color(), graph.style.background), 2.95)
 
+    def testSnapshotIsWhiteWithAnyLightPalette(self):
+        backend = self.newBackend()
+        self.addCurves(backend, 1)
+        cream = _plotstyle.PlotStyle("#fff8dc", "#000000")
+        backend.graph.setStyle(cream)
+        image = backend.graph.grab().toImage()
+        self.assertEqual(qt.QColor(image.pixel(3, 3)).name(), "#ffffff")
+        self.assertEqual(backend.graph.style, cream)
+
     def testSnapshotsAndExportsAreLightWhateverTheTheme(self):
         qt.QApplication.setPalette(darkPalette())
         backend = self.newBackend()
@@ -303,6 +323,28 @@ class TestPlotLayout(_BackendCase):
         narrow.graph.draw()
         self.assertGreater(narrow.ax.get_position().width,
                            backend.ax.get_position().width)
+
+    def testTextSizeDoesNotDependOnMatplotlibrc(self):
+        """That resolution is for the saved files"""
+        with matplotlib.rc_context({"figure.dpi": 250.}):
+            backend = self.newBackend(600, 400)
+            backend.addCurve(numpy.arange(5.), numpy.arange(5.), legend="a", info={})
+            ratio = backend.graph.devicePixelRatioF()
+            self.assertAlmostEqual(backend.graph.fig.dpi, 100. * ratio)
+            sizes = []
+            for dpi in (None, 125):
+                buffer = io.BytesIO()
+                backend.saveGraph(buffer, fileFormat="png", dpi=dpi)
+                sizes.append(qt.QImage.fromData(buffer.getvalue()).width())
+        self.assertAlmostEqual(sizes[0] / sizes[1], 2.0, 1)
+
+    def testMarginsFollowTheTextThatIsDrawn(self):
+        """Text has a minimum size: a small application font needs room too"""
+        for points in (6.0, 8.0, 9.0, 12.0, 20.0):
+            size = _plotstyle.fontSizes(points)[0]
+            self.assertAlmostEqual(_plotstyle.fontHeight(points, 72.0), size)
+            self.assertEqual(_plotstyle.margins(points, 100),
+                             _plotstyle.margins(size, 100))
 
     def testMarginsGrowForTitleAndRightAxis(self):
         backend = self.newBackend()
@@ -483,6 +525,53 @@ class TestCurvesAndLegend(_BackendCase):
         self.addCurves(backend, 3)
         self.assertIsNone(backend.ax.get_legend())
 
+    def testUpdatedActiveCurveKeepsItsLookInAnyTheme(self):
+        """Refreshing the data replaces the active curve by a new line"""
+        backend = self.newBackend()
+        backend.graph.setStyle(_plotstyle.LIGHT)
+        self.addCurves(backend, 2)
+        x = numpy.arange(20.)
+        backend.addCurve(x, x + 5., legend="curve 0", info={}, color="#ff0000")
+        def active():
+            return [line for line in backend.ax.lines
+                    if line.get_label() == "curve 0"][0]
+        self.assertGreater(active().get_zorder(), 1)
+        for style in (_plotstyle.LIGHT, _plotstyle.DARK, _plotstyle.LIGHT):
+            backend.graph.setStyle(style)
+            self.assertEqual(active().get_color(), style.ink)
+        # and it goes back to its own colour when another one is selected
+        backend.setActiveCurve("curve 1")
+        self.assertEqual(active().get_color(), "#ff0000")
+
+    def testColourArrays(self):
+        backend = self.newBackend()
+        x = numpy.arange(20.)
+        colors = numpy.random.RandomState(0).rand(20, 4)
+        for _ in range(2):
+            backend.addCurve(x, x, legend="scatter", info={}, color=colors,
+                             symbol="o", linestyle=" ")
+        self.assertEqual(len(backend.ax.collections), 1)
+
+    def testGridCanBeTurnedOff(self):
+        backend = self.newBackend()
+        x = numpy.arange(1., 200.)
+        backend.addCurve(x, x, legend="a", info={})
+        backend.setYAxisLogarithmic(True)
+        def shown():
+            axis = backend.ax.yaxis
+            return tuple(any(tick.gridline.get_visible() for tick in ticks)
+                         for ticks in (axis.get_major_ticks(), axis.get_minor_ticks()))
+        for level, expected in ((2, (True, True)), (1, (True, False)),
+                                (2, (True, True)), (0, (False, False))):
+            backend.showGrid(level)
+            backend.graph.draw()
+            self.assertEqual(shown(), expected, "grid level %d" % level)
+        # emptying the plot is not a reason to lose the grid
+        backend.showGrid(1)
+        backend.clear()
+        backend.graph.draw()
+        self.assertEqual(shown(), (True, False))
+
     def testLegendNeverCoversTheData(self):
         backend = self.newBackend()
         backend.setInPlotLegend(True)
@@ -513,7 +602,8 @@ class TestCurvesAndLegend(_BackendCase):
         backend.setInPlotLegend(True)
         self.addCurves(backend, 14)
         backend.graph.draw()
-        em = backend.graph._fontPoints * backend.graph.fig.dpi / 72.0
+        em = _plotstyle.fontHeight(backend.graph._fontPoints,
+                                   backend.graph.fig.dpi)
         self.assertLessEqual(backend.graph.legendRows * 1.5 * em,
                              0.2 * backend.graph.fig.bbox.height + 1)
         self.assertGreaterEqual(backend.graph.legendRows, 1)
@@ -532,8 +622,32 @@ class TestCurvesAndLegend(_BackendCase):
         self.assertFalse(any(t.get_text().startswith("+")
                              for t in legend.get_texts()))
 
+    def testLegendWithoutRoomForNamesIsNotShown(self):
+        """A lonely "+3 more" would not help"""
+        backend = self.newBackend(320, 260)
+        backend.setInPlotLegend(True)
+        x = numpy.arange(20.)
+        for i in range(4):
+            backend.addCurve(x, x * i, legend="a long name of a curve %d " % i * 3,
+                             info={}, replot=False)
+        backend.replot()
+        legend = backend.ax.get_legend()
+        if legend is not None:
+            self.assertGreater(len(legend.get_texts()), 1)
+        backend = self.newBackend(320, int(9 * _plotstyle.fontHeight(
+            qt.QApplication.font().pointSizeF(), 100.)))
+        backend.setInPlotLegend(True)
+        for i in range(4):
+            backend.addCurve(x, x * i, legend="a long name of a curve %d " % i * 3,
+                             info={}, replot=False)
+        backend.replot()
+        self.assertIsNone(backend.ax.get_legend())
+        self.assertEqual(backend.graph.legendRows, 0)
+
     def testNoLegendInATinyPlot(self):
-        backend = self.newBackend(500, 110)
+        height = 7 * _plotstyle.fontHeight(
+            qt.QApplication.font().pointSizeF(), 100.)
+        backend = self.newBackend(500, int(height))
         backend.setInPlotLegend(True)
         self.addCurves(backend, 3)
         self.assertIsNone(backend.ax.get_legend())

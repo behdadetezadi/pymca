@@ -67,6 +67,31 @@ class TestMcaAdvancedFitWidget(TestCaseQt):
     def setUp(self):
         super(TestMcaAdvancedFitWidget, self).setUp()
 
+    def testFitErrorExplained(self):
+        """A spectrum that is not calibrated cannot be fitted: tell why"""
+        from unittest import mock
+        from PyMca5 import PyMcaDataDir
+        from PyMca5.PyMcaIO import ConfigDict
+        from PyMca5.PyMcaGui.physics.xrf import McaAdvancedFit
+        widget = McaAdvancedFit.McaAdvancedFit()
+        widget.show()
+        configuration = ConfigDict.ConfigDict()
+        configuration.read(os.path.join(PyMcaDataDir.PYMCA_DATA_DIR, "Steel.cfg"))
+        widget.configure(configuration)
+        x = numpy.arange(2048.)
+        y = 100. + 1000. * numpy.exp(-0.5 * ((x - 537.) / 6.) ** 2)
+        widget.setData(x, y, calibration=[0.0, 1.0, 0.0])
+        shown = []
+        with mock.patch.object(qt.QMessageBox, "exec",
+                               lambda box: shown.append(box.informativeText()) or 0):
+            widget.fit()
+        self.qapp.processEvents()
+        self.assertEqual(len(shown), 1)
+        self.assertIn("calibrat", shown[0])
+        self.assertIn("1432 keV", shown[0])
+        self.assertEqual(widget._fitErrorText(ValueError("other")), "other")
+        widget.close()
+
     def _workOnBackend(self, backend):
         from PyMca5.PyMcaGui.physics.xrf import McaAdvancedFit
         from PyMca5.PyMcaGraph.Plot import Plot

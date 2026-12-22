@@ -31,7 +31,9 @@ __author__ = "PyMca developers"
 __license__ = "MIT"
 __copyright__ = "European Synchrotron Radiation Facility, Grenoble, France"
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -141,6 +143,73 @@ class TestMainWindowUsability(TestCaseQt):
         self.assertEqual(len(shown), 1)
         self.assertIn("missing.mca", shown[0])
 
+    def testFileThatCannotBeReadIsNotKept(self):
+        """The file exists but PyMca cannot read it: nothing stays behind"""
+        self.assertTrue(self.window.openDataFile(self.example))
+        selector = self.window.sourceWidget.sourceSelector
+        folder = tempfile.mkdtemp(prefix="pymca")
+        self.addCleanup(shutil.rmtree, folder)
+        contents = {"empty.dat": b"",
+                    "document.pdf": b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n",
+                    "text.txt": b"hello world\n",
+                    "broken.edf": b"{\nHeaderID = EH:1\n",
+                    "broken.h5": b"\x89HDF\r\n\x1a\n" + b"\0" * 300}
+        for name, content in contents.items():
+            filename = os.path.join(folder, name)
+            with open(filename, "wb") as f:
+                f.write(content)
+            shown = []
+            with mock.patch.object(qt.QMessageBox, "exec",
+                                   lambda box: shown.append(
+                                       (box.text(), box.informativeText())) or 0):
+                self.assertFalse(self.window.openDataFile(filename), name)
+            self.assertEqual(len(shown), 1, name)
+            self.assertIn(name, shown[0][0])
+            if name in ("empty.dat", "document.pdf", "text.txt"):
+                self.assertIn("No numeric data", shown[0][1])
+            self.assertEqual(list(selector.mapCombo), ["XRFSpectrum.mca"])
+            self.assertEqual(selector.fileCombo.count(), 1)
+            self.assertEqual(len(self.window.sourceWidget.sourceList), 1)
+            self.assertIn("Could not open", self.window.statusBar().currentMessage())
+        # the source that was open can still be used
+        panel = self.window.sourceWidget.selectorWidget["SpecFile"]
+        self.assertGreater(panel.list.topLevelItemCount(), 0)
+
+    def testLeavingFullScreenKeepsTheWindowMaximized(self):
+        self.window.showMaximized()
+        self.qapp.processEvents()
+        self.assertTrue(self.window.isMaximized())
+        self.window._setFullScreen(True)
+        self.qapp.processEvents()
+        self.assertTrue(self.window.isFullScreen())
+        self.window._setFullScreen(False)
+        self.qapp.processEvents()
+        self.assertFalse(self.window.isFullScreen())
+        self.assertTrue(self.window.isMaximized())
+
+    def testPrintUsesTheCurrentTab(self):
+        printed = []
+        # what the main window uses of an image window
+        image = qt.QWidget()
+        image.setPlotEnabled = lambda value: None
+        image.graphWidget = mock.Mock()
+        image.graphWidget.printGraph = lambda: printed.append("image")
+        self.window.imageWindowDict["Image"] = image
+        self.addCleanup(self.window.imageWindowDict.pop, "Image")
+        tabs = self.window.mainTabWidget
+        tabs.addTab(image, "Image")
+        with mock.patch.object(self.window.mcaWindow, "printGraph",
+                               lambda: printed.append("mca")), \
+             mock.patch.object(self.window.scanWindow, "printGraph",
+                               lambda: printed.append("scan")):
+            for widget in (self.window.mcaWindow, self.window.scanWindow, image):
+                tabs.setCurrentWidget(widget)
+                self.qapp.processEvents()
+                self.window.onPrint()
+        self.assertEqual(printed, ["mca", "scan", "image"])
+        tabs.removeTab(tabs.indexOf(image))
+        image.deleteLater()
+
     def testDroppedFiles(self):
         directory = os.path.dirname(self.example)
         mime = qt.QMimeData()
@@ -222,8 +291,12 @@ class TestMainWindowUsability(TestCaseQt):
                    if not a.shortcut().isEmpty() and a.parent() is self.window]
         shortcuts = [a.shortcut().toString() for a in actions]
         # actions created by the base class are never attached to a widget
+        def owners(action):
+            if hasattr(action, "associatedObjects"):   # Qt6
+                return action.associatedObjects()
+            return action.associatedWidgets()
         attached = [a.shortcut().toString() for a in actions
-                    if a in self.window.actions() or a.associatedWidgets()]
+                    if a in self.window.actions() or owners(a)]
         self.assertEqual(len(attached), len(set(attached)), shortcuts)
 
     def testEveryMenuEntryExplainsItself(self):

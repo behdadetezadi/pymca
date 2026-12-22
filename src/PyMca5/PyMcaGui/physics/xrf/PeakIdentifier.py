@@ -155,7 +155,7 @@ class PeakIdentifier(qt.QWidget):
             self.energyvalue = value
             self.mySlot()
             self.energy.setPaletteBackgroundColor(
-                qt.QApplication.instance().palette().color(qt.QPalette.Base))
+                qt.QApplication.palette().color(qt.QPalette.Base))
             cursor = self.__browsertext.textCursor()
             cursor.movePosition(qt.QTextCursor.Start)
             self.__browsertext.setTextCursor(cursor)
@@ -283,7 +283,7 @@ class MyQLineEdit(qt.QLineEdit):
 
     def focusInEvent(self,event):
         self.setPaletteBackgroundColor(
-            qt.QApplication.instance().palette().color(qt.QPalette.Midlight))
+            qt.QApplication.palette().color(qt.QPalette.Midlight))
         # TODO not like focusOutEvent ?
         '''
         qt.QLineEdit.focusInEvent(self, event)
@@ -291,7 +291,7 @@ class MyQLineEdit(qt.QLineEdit):
 
     def focusOutEvent(self,event):
         self.setPaletteBackgroundColor(
-            qt.QApplication.instance().palette().color(qt.QPalette.Base))
+            qt.QApplication.palette().color(qt.QPalette.Base))
         qt.QLineEdit.focusOutEvent(self, event)
 
 

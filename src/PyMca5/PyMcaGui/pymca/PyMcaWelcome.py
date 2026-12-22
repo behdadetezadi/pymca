@@ -45,6 +45,20 @@ DOCUMENTATION_URL = "http://www.silx.org/doc/PyMca/dev/"
 
 SUPPORTED_FORMATS = "Spec, EDF, HDF5/NeXus, SPE, CSV, TIFF and JCAMP-DX"
 
+
+def showOpenError(parent, name, error, details=""):
+    """Tell that a data source could not be opened and what can be done."""
+    msg = qt.QMessageBox(parent)
+    msg.setIcon(qt.QMessageBox.Warning)
+    msg.setWindowTitle("Can\u2019t Open File")
+    msg.setText("PyMca couldn\u2019t open \u201c%s\u201d." % name)
+    msg.setInformativeText(
+        "Check that the file exists, that you can read it and that it is a "
+        "supported format (%s).\n\nReason: %s" % (SUPPORTED_FORMATS, error))
+    if details:
+        msg.setDetailedText(details)
+    msg.exec()
+
 QUICK_START_STEPS = (
     ("Open your data",
      "Choose <b>File \u25b8 Open Data File\u2026</b> (Ctrl+O) or drop a file on "

@@ -180,6 +180,9 @@ def setPlotTheme(theme):
         graph.updateStyle()
 
 
+SCREEN_DPI = 100.0
+
+
 def _applicationFontPoints():
     try:
         font = QtWidgets.QApplication.font()
@@ -222,7 +225,10 @@ class MatplotlibGraph(FigureCanvas):
 
     def __init__(self, parent=None, **kw):
         #self.figure = Figure(figsize=size, dpi=dpi) #in inches
-        self.fig = Figure()
+        # The text of the plot has the size of the one of the application. The
+        # figure.dpi of matplotlibrc is meant for documents: on screen it would
+        # give huge labels. It is used when saving.
+        self.fig = Figure(dpi=SCREEN_DPI)
         self.style = _plotstyle.LIGHT
         self._fontPoints = 10.0
         self._styleChangedCallback = None
@@ -1676,7 +1682,7 @@ class MatplotlibGraph(FigureCanvas):
 
     def grab(self, *args, **kw):
         """Snapshots go to paper and documents: always dark ink on white."""
-        if not QT or not self.style.dark:
+        if not QT or self.style == _plotstyle.LIGHT:
             return FigureCanvas.grab(self, *args, **kw)
         with self.lightStyle():
             self.draw()
@@ -1878,10 +1884,21 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                        not line.get_label().startswith("_"):
                         handles.append(line)
         dpi = graph.fig.dpi
-        em = graph._fontPoints * dpi / 72.0
+        em = _plotstyle.fontHeight(graph._fontPoints, dpi)
         # at most a fifth of the height: a legend must not squeeze the plot
         maxRows = min(3, int(0.2 * graph.fig.bbox.height / (1.5 * em)))
-        if len(handles) < 2 or maxRows < 1:
+        columns = shown = 0
+        ticks, _ = _plotstyle.fontSizes(graph._fontPoints)
+        if len(handles) > 1 and maxRows > 0:
+            left, _, right, _ = _plotstyle.margins(
+                graph._fontPoints, dpi, rightAxis=self.ax2.get_yaxis().get_visible())
+            # room left for the "x 10^6" mark at the top left corner
+            available = max(10 * em, graph.fig.bbox.width - left - right - 7 * em)
+            names = [handle.get_label() for handle in handles]
+            columns, shown = _plotstyle.legendShape(
+                names, available, maxRows, 0.62 * ticks * dpi / 72.0, 3.6 * em)
+        if shown < 2:
+            # nothing to tell apart, or no room for more than a "+3 more"
             if previous is not None:
                 previous.remove()
             if graph.legendRows:
@@ -1889,14 +1906,6 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                 graph._updateLayout()
             return
         style = graph.style
-        ticks, _ = _plotstyle.fontSizes(graph._fontPoints)
-        left, _, right, _ = _plotstyle.margins(
-            graph._fontPoints, dpi, rightAxis=self.ax2.get_yaxis().get_visible())
-        # room left for the "x 10^6" mark at the top left corner
-        available = max(10 * em, graph.fig.bbox.width - left - right - 7 * em)
-        names = [handle.get_label() for handle in handles]
-        columns, shown = _plotstyle.legendShape(
-            names, available, maxRows, 0.62 * ticks * dpi / 72.0, 3.6 * em)
         entries = list(handles[:shown])
         names = names[:shown]
         if shown < len(handles):
@@ -2085,17 +2094,12 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
             curveList[-1]._plot_info['ymin'] = nanmin(y)
             curveList[-1]._plot_info['ymax'] = nanmax(y)
         curveList[-1]._plot_info['z'] = z
-        if self._activeCurveHandling:
-            if self._oldActiveCurve in self.ax.lines:
-                if self._oldActiveCurve.get_label() == legend:
-                    self._emphasize(curveList[-1])
-            elif self._oldActiveCurveLegend == legend:
-                self._emphasize(curveList[-1])
         curveList[-1].axes = axes # set_axes(axes) deprecated in version 1.5
         curveList[-1].set_zorder(z)
-        if self._activeCurveHandling and \
-           curveList[-1].get_linewidth() > linewidth:
-            curveList[-1].set_zorder(z + 0.5)
+        if self._activeCurveHandling and self._oldActiveCurveLegend == legend:
+            # the active curve was updated: this is the one to follow from now
+            self._emphasize(curveList[-1])
+            self._oldActiveCurve = curveList[-1]
         if replot:
             self.replot()
         # If I return the instance, later on cannot make a copy.deepcopy
@@ -2180,6 +2184,7 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         self.ax.clear()
         # clearing restores Matplotlib's own look
         self.graph.applyStyle()
+        self._applyGrid(self._gridFlag)
 
     def clearImages(self):
         n = list(range(len(self.ax.images)))
@@ -2676,13 +2681,13 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
     def saveGraph(self, fileName, fileFormat='svg', dpi=None , **kw):
         # fileName can be also a StringIO or file instance
         fig = self.ax.figure
+        if dpi is None:
+            dpi = matplotlib.rcParams["savefig.dpi"]
+            if dpi == "figure":
+                dpi = matplotlib.rcParams["figure.dpi"]
         with self._exportStyle():
-            if dpi is not None:
-                fig.savefig(fileName, format=fileFormat, dpi=dpi,
-                            facecolor=fig.get_facecolor())
-            else:
-                fig.savefig(fileName, format=fileFormat,
-                            facecolor=fig.get_facecolor())
+            fig.savefig(fileName, format=fileFormat, dpi=dpi,
+                        facecolor=fig.get_facecolor())
         fig = None
         return
 
@@ -3116,6 +3121,8 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
         style = self.graph.style
         major = dict(color=style.grid, linewidth=0.7, linestyle='-')
         minor = dict(color=style.minorGrid, linewidth=0.5, linestyle=':')
+        # without this the minor grid would stay when it is no longer asked for
+        self.ax.grid(False, which='both')
         if flag == 1:
             if hasattr(self.ax.xaxis, "set_tick_params"):
                 self.ax.xaxis.set_tick_params(which='major')
@@ -3132,8 +3139,6 @@ class MatplotlibBackend(PlotBackend.PlotBackend):
                 self.ax.xaxis.set_tick_params(which='major')
                 self.ax.yaxis.set_tick_params(which='major')
             self.ax.grid(True, which='major', **major)
-        else:
-            self.ax.grid(False)
 
     def showGrid(self, flag=True):
         self._applyGrid(flag)

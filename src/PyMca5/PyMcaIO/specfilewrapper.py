@@ -291,6 +291,8 @@ class specfilewrapper(object):
                 line = line.replace(bytes('"',"utf-8"), bytes("", "utf-8"))
                 line = line.replace(bytes('\n\n',"utf-8"), tmpBytes)
             f.close()
+            if nlines < 1:
+                raise IOError("No numeric data found in the file")
             self.data = numpy.resize(numpy.array(outdata).astype(numpy.float64),(nlines,ncol0))
         if self.amptek:
             self.scandata=[myscandata(self.data,'MCA','1.1',

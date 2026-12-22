@@ -35,6 +35,7 @@ from PyMca5.PyMcaGui import PyMcaTheme
 QTVERSION = qt.qVersion()
 from PyMca5.PyMcaGui.io import QSourceSelector
 from . import QDataSource
+from . import PyMcaWelcome
 #import weakref
 
 _logger = logging.getLogger(__name__)
@@ -325,10 +326,19 @@ class QDispatcher(qt.QWidget):
                 source_type = QDataSource.NexusDataSource.SOURCE_TYPE
             else:
                 source_type = None
-            source = QDataSource.QDataSource(ddict["sourcelist"], source_type=source_type)
-            self.sourceList.append(source)
-            sourceType = source.sourceType
-            self.selectorWidget[sourceType].setDataSource(source)
+            try:
+                source = QDataSource.QDataSource(ddict["sourcelist"], source_type=source_type)
+                self.sourceList.append(source)
+                sourceType = source.sourceType
+                self.selectorWidget[sourceType].setDataSource(source)
+            except Exception:
+                error = sys.exc_info()[1]
+                details = traceback.format_exc()
+                _logger.error("Cannot open %s: %s", ddict["sourcelist"], error)
+                # do not keep in the list an entry that cannot be used
+                self.sourceSelector.closeFile()
+                PyMcaWelcome.showOpenError(self, ddict["combokey"], error, details)
+                return
             self.tabWidget.setCurrentWidget(self.selectorWidget[sourceType])
             #if sourceType == "SPS":
             if hasattr(source, "sigUpdated"):

@@ -153,9 +153,9 @@ def legendShape(names, width, maxRows, characterWidth, itemExtra):
     """How many legend columns to use, and how many of the names fit.
 
     The columns are filled one after the other and each is as wide as its
-    longest name. The fewest columns that keep the legend within ``maxRows``
-    rows and ``width`` pixels are used; when there is not enough room for all
-    the names, as many as fit are shown.
+    longest name. As few rows as the ``width`` in pixels allows are used, to
+    leave the height to the plot. When there is not enough room for all the
+    names in ``maxRows`` rows, as many as fit are shown.
 
     :return: ``(columns, number of names shown)``
     """
@@ -169,9 +169,9 @@ def legendShape(names, width, maxRows, characterWidth, itemExtra):
                 total += max(len(name) for name in column) * characterWidth + itemExtra
         return total
 
-    for columns in range(1, count + 1):
-        rows = -(-count // columns)
-        if rows <= maxRows and used(columns, rows) <= width:
+    for rows in range(1, maxRows + 1):
+        columns = -(-count // rows)
+        if used(columns, rows) <= width:
             return columns, count
     columns = 1
     for candidate in range(1, count + 1):
@@ -180,12 +180,20 @@ def legendShape(names, width, maxRows, characterWidth, itemExtra):
     return columns, min(count, columns * maxRows)
 
 
+def fontHeight(points, dpi):
+    """Height in pixels of the text of a plot for a base font of ``points``.
+
+    The size the text is drawn with is not always the one of the base font.
+    """
+    return fontSizes(points)[0] * dpi / 72.0
+
+
 def margins(points, dpi, titled=False, rightAxis=False, legendRows=0):
     """Space around the axes, in units of the font height.
 
     :return: ``(left, bottom, right, top)`` in pixels
     """
-    em = float(points) * dpi / 72.0
+    em = fontHeight(points, dpi)
     left = 4.6 * em
     bottom = 3.6 * em
     right = (5.4 if rightAxis else 1.2) * em

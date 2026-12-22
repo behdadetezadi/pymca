@@ -25,7 +25,19 @@ VERSION 5.9.7
 
 - GUI. The main plot area no longer shows minimize, maximize and close buttons in the menu bar (close hid all the plots). Use the Fusion style where Qt would use its legacy style.
 
+- GUI. A file that cannot be read is reported and not kept in the list of sources. It was announced as opened.
+
+- GUI. Print also prints the image of the current tab. Leaving the full screen mode keeps the window maximized.
+
+- GUI. Advanced Fit: explain the usual reasons (calibration, limits of the fit) when the fit fails with a singular matrix.
+
+- GUI. Peak Identifier: correct an abort on exit with old PyQt5 versions.
+
 - GUI. Support dark mode.
+
+- Plots. The size of the text on screen does not depend on the resolution set in the matplotlibrc file. That one is used for the saved plots.
+
+- Plots. Turning the grid off in logarithmic scale also removes its minor lines.
 
 - Fit. Correct the uncertainties of the parameters fitted between limits (QUOTED). They could be wrong by a large factor, as those of the parameters following one that reached its limit.
 

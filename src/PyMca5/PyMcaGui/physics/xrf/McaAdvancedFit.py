@@ -1792,7 +1792,7 @@ class McaAdvancedFit(qt.QWidget):
                 msg.setIcon(qt.QMessageBox.Critical)
                 msg.setWindowTitle("Fit error")
                 msg.setText("Error on fit:")
-                msg.setInformativeText(str(sys.exc_info()[1]))
+                msg.setInformativeText(self._fitErrorText(sys.exc_info()[1]))
                 msg.setDetailedText(traceback.format_exc())
                 msg.exec()
                 return
@@ -1858,6 +1858,28 @@ class McaAdvancedFit(qt.QWidget):
                 return
 
         return self.__anasignal(ddict)
+
+    def _fitErrorText(self, error):
+        """What to tell the user when the fit fails."""
+        text = str(error)
+        if "singular matrix" not in text.lower():
+            return text
+        # some parameter does not change the calculated spectrum at all
+        text = "Some of the parameters have no effect on the fitted region, " \
+               "so they cannot be determined."
+        try:
+            config = self.mcafit.config
+            energies = [config["detector"]["zero"] +
+                        config["detector"]["gain"] * float(config["fit"][key])
+                        for key in ("xmin", "xmax")]
+            text += "\n\nWith the current calibration that region goes from " \
+                    "%.4g to %.4g keV. If this is not what you expect, " \
+                    "calibrate the spectrum or change the limits of the fit." % \
+                    tuple(energies)
+        except Exception:
+            _logger.debug("Cannot get the energies of the fit region")
+        text += "\n\nCheck also that the selected elements have peaks there."
+        return text
 
     def __anasignal(self, ddict):
         if type(ddict) != type({}):

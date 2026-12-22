@@ -435,7 +435,11 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         if event == "NewSourceSelected":
             if self.sourceFrame.isHidden():
                 self._setSourceVisible(True)
-            self.statusBar().showMessage("Opened %s" % ddict["combokey"], 6000)
+            if ddict["combokey"] in self.sourceWidget.sourceSelector.mapCombo:
+                text = "Opened %s"
+            else:
+                text = "Could not open %s"
+            self.statusBar().showMessage(text % ddict["combokey"], 6000)
         elif event == "SourceClosed":
             self.statusBar().showMessage("Closed %s" % ddict["combokey"], 4000)
         qt.QTimer.singleShot(0, self._updateChrome)
@@ -505,10 +509,11 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         self.mainTabWidget.setCurrentWidget(self.scanWindow)
 
     def _setFullScreen(self, checked):
+        # not showNormal(): a maximized window has to be maximized afterwards
         if checked:
-            self.showFullScreen()
+            self.setWindowState(self.windowState() | qt.Qt.WindowFullScreen)
         else:
-            self.showNormal()
+            self.setWindowState(self.windowState() & ~qt.Qt.WindowFullScreen)
 
     # help
     def showQuickStart(self):
@@ -1692,19 +1697,13 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         try:
             self.sourceWidget.sourceSelector.openSource(filename)
         except Exception:
-            msg = qt.QMessageBox(self)
-            msg.setIcon(qt.QMessageBox.Warning)
-            msg.setWindowTitle("Can\u2019t Open File")
-            msg.setText("PyMca couldn\u2019t open \u201c%s\u201d." %
-                        os.path.basename(filename))
-            msg.setInformativeText(
-                "%s\n\nCheck that the file exists, that you can read it and "
-                "that it is a supported format (%s)." %
-                (sys.exc_info()[1], PyMcaWelcome.SUPPORTED_FORMATS))
-            msg.setDetailedText(traceback.format_exc())
-            msg.exec()
+            PyMcaWelcome.showOpenError(self, os.path.basename(filename),
+                                       sys.exc_info()[1], traceback.format_exc())
             return False
-        return True
+        # a file that exists but cannot be read is reported by the dispatcher,
+        # that also removes it from the list of sources
+        sources = self.sourceWidget.sourceSelector.mapCombo.values()
+        return filename in sources or [filename] in sources
 
     def onSave(self):
         filename = PyMca5.getDefaultSettingsFile()
@@ -2010,6 +2009,13 @@ class PyMcaMain(PyMcaMdi.PyMcaMdi):
         if not self.scanWindow.isHidden():
             self.scanWindow.printGraph()
             return
+
+        text = str(self.mainTabWidget.tabText(self.mainTabWidget.currentIndex()))
+        if self.imageWindowDict and text in self.imageWindowDict:
+            graphWidget = self.imageWindowDict[text].graphWidget
+            if hasattr(graphWidget, "printGraph"):
+                graphWidget.printGraph()
+                return
 
         if not self.__useTabWidget:
             self.mcaWindow.show()
