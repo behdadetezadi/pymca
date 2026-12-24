@@ -610,10 +610,13 @@ def getsigmaparameters(parameters,sigma0,constrains):
         elif constrains[0][i] == CQUOTED:
             pmax = max(constrains [1] [i], constrains [2] [i])
             pmin = min(constrains [1] [i], constrains [2] [i])
-            # A = 0.5 * (pmax + pmin)
+            A = 0.5 * (pmax + pmin)
             B = 0.5 * (pmax - pmin)
-            if (B > 0) & (parameters [i] < pmax) & (parameters [i] > pmin):
-                sigma_par [i] = abs(B * numpy.cos(parameters[i]) * sigma0[n_free])
+            # same condition as in ChisqAlphaBeta, otherwise the parameters
+            # that follow would take the uncertainty of another one
+            if (B > 0) & (parameters [i] <= pmax) & (parameters [i] >= pmin):
+                # parameter = A + B * sin(u) and sigma0 is the uncertainty of u
+                sigma_par [i] = abs(B * numpy.cos(numpy.arcsin((parameters[i] - A)/B)) * sigma0[n_free])
                 n_free += 1
             else:
                 sigma_par [i] = parameters[i]

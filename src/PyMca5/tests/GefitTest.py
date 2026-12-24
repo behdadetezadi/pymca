@@ -70,6 +70,43 @@ class testGefit(unittest.TestCase):
         for i in range(len(originalParameters)):
             self.assertTrue(abs(fittedpar[i] - originalParameters[i]) < 0.01)
 
+    def testUncertaintiesOfLimitedParameters(self):
+        # limits that play no role must not change the uncertainties
+        x = numpy.arange(500.)
+        y = self.gaussianPlusLinearBackground([50., 0.1, 1000., 200., 30.], x)
+        limits = [["FREE", "FREE", "FREE", "QUOTED", "QUOTED"],
+                  [0, 0, 0, 150., 5.],
+                  [0, 0, 0, 260., 80.]]
+        free, limited = [
+            self.gefit.LeastSquaresFit(self.gaussianPlusLinearBackground,
+                                       [45., 0.12, 900., 198., 32.],
+                                       xdata=x,
+                                       ydata=y,
+                                       sigmadata=numpy.sqrt(y),
+                                       constrains=constrains,
+                                       weightflag=1,
+                                       deltachi=0.001)
+            for constrains in (None, limits)]
+        for i in range(5):
+            self.assertAlmostEqual(limited[0][i] / free[0][i], 1.0, 3)
+            self.assertAlmostEqual(limited[2][i] / free[2][i], 1.0, 2)
+
+    def testUncertaintiesWithAParameterAtItsLimit(self):
+        # each parameter gets its own uncertainty
+        sigma0 = numpy.array([1., 2., 3.])
+        constrains = [[self.gefit.CFREE, self.gefit.CQUOTED, self.gefit.CFREE],
+                      [0, 10., 0],
+                      [0, 20., 0]]
+        for value in (10., 15., 20.):
+            sigma = self.gefit.getsigmaparameters(
+                numpy.array([5., value, 7.]), sigma0, constrains)
+            self.assertEqual(sigma[0], 1.)
+            self.assertEqual(sigma[2], 3.)
+        # the middle of the interval: d(parameter)/du is half of its width
+        sigma = self.gefit.getsigmaparameters(
+            numpy.array([5., 15., 7.]), sigma0, constrains)
+        self.assertAlmostEqual(sigma[1], 10.)
+
     def testSpecfitStepUpEstimate(self):
         # steep edge: no peak found, the forced one is used
         from PyMca5.PyMcaMath.fitting import Specfit, SpecfitFunctions
@@ -92,6 +129,8 @@ def getSuite(auto=True):
         # use a predefined order
         testSuite.addTest(testGefit("testGefitImport"))
         testSuite.addTest(testGefit("testGefitLeastSquares"))
+        testSuite.addTest(testGefit("testUncertaintiesOfLimitedParameters"))
+        testSuite.addTest(testGefit("testUncertaintiesWithAParameterAtItsLimit"))
         testSuite.addTest(testGefit("testSpecfitStepUpEstimate"))
     return testSuite
 
