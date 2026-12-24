@@ -3173,9 +3173,9 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
     PyArrayObject    *yspec, *result;
     long        i;
     long        nchannels;
-    long        NMAX_PEAKS = 150;
-    double      peaks[150];
-    double      relevances[150];
+    long        nmax_peaks;
+    double      *peaks;
+    double      *relevances;
     long        seek_result;
     double      *pvalues;
     long        nd;
@@ -3196,7 +3196,7 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
 
     nd = PyArray_NDIM(yspec);
     if (nd == 0) {
-        printf("I need at least a vector!\n");
+        PyErr_SetString(PyExc_ValueError, "I need at least a vector!");
         Py_DECREF(yspec);
         return NULL;
     }
@@ -3205,8 +3205,19 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
 
     if (nd > 1) {
         if (nchannels == 1){
-            nchannels = (long) PyArray_DIMS(yspec)[0];
+            nchannels = (long) PyArray_DIMS(yspec)[1];
         }
+    }
+
+    /* there cannot be more peaks than channels */
+    nmax_peaks = MAX(nchannels, 1);
+    peaks = (double *) malloc(nmax_peaks * sizeof(double));
+    relevances = (double *) malloc(nmax_peaks * sizeof(double));
+    if ((peaks == NULL) || (relevances == NULL)) {
+        free(peaks);
+        free(relevances);
+        Py_DECREF(yspec);
+        return PyErr_NoMemory();
     }
 
     pvalues = (double *) PyArray_DATA(yspec);
@@ -3214,7 +3225,7 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
     seek_result=SpecfitFuns_seek2(BeginChannel, EndChannel, nchannels,
                     FWHM, Sensitivity, debug_info,
                     FixRegion,
-                    LowDistance, HighDistance, NMAX_PEAKS,
+                    LowDistance, HighDistance, nmax_peaks,
                     pvalues, AddInEmpty, Ecal,
                     E, &npeaks, peaks, relevances);
 
@@ -3223,6 +3234,9 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
     Py_DECREF(yspec);
 
     if(seek_result != 0) {
+        free(peaks);
+        free(relevances);
+        PyErr_SetString(PyExc_ValueError, "Found too many peaks");
         return NULL;
     }
     if (relevance_info) {
@@ -3242,6 +3256,8 @@ SpecfitFuns_seek(PyObject *self, PyObject *args)
             pvalues[i] = peaks[i];
         }
     }
+    free(peaks);
+    free(relevances);
     return PyArray_Return(result);
 }
 
@@ -3279,6 +3295,12 @@ long SpecfitFuns_seek2(long BeginChannel, long EndChannel,
         peaks[i]      = 0.0;
         relevances[i] = 0.0;
     }
+    *n_peaks = 0;
+
+    /* nothing to be searched: too few channels or region outside the data */
+    if ((nchannels < 2) || (BeginChannel >= nchannels)){
+        return (0);
+    }
 
     /* prepare the calculation of the Gaussian scaling factors */
 
@@ -3306,7 +3328,7 @@ long SpecfitFuns_seek2(long BeginChannel, long EndChannel,
     /* What comes now is specific to MCA spectra ... */
     /*lld = 7;*/
     lld = 0;
-    while (yspec [lld] == 0) {
+    while ((lld < nchannels) && (yspec [lld] == 0)) {
         lld++;
     }
     lld = lld + (int) (0.5 * FWHM);
